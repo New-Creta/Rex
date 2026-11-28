@@ -1,37 +1,51 @@
 #include "defines.hlsl"
-#include "utils.hlsl" // for is_bit_set
+#include "palettes.hlsl"
 
-// This buffers holds the indices of each tile in the texture.
-// Using this information, we can calculate the UV for each vertex
+// Renders the background layer, the same way the Game Boy did it.
+// The Game Boy never had textures. Instead it had a block of VRAM holding tiles in 2 bits per pixel (2bpp) format
+// and a background map, holding a tile index for every tile on screen.
+// This shader mimics that, there is no texture and no sampler. Tile data is decoded manually.
+
+// This buffer holds the index of each tile on screen, starting from the top left.
+// Using this information, we know which tile to fetch from the tile data
 // Each index is only 1 byte, so you need to use bit shifting to unpack it
-// TLDR: this maps instance id --> tile id in the texture
-ByteAddressBuffer TileIndexIntoTextureBuffer : register(t0, RENDER_PASS_REGISTER_SPACE);
+// TLDR: this maps instance id --> tile id in the tile data
+ByteAddressBuffer ScreenTileIndices : register(t0, RENDER_PASS_REGISTER_SPACE);
+
+// This buffer holds the pixels of every tile in the tileset, in the Game Boy's native 2bpp format
+// Every 8x8 tile takes 16 bytes, 2 bytes per row of pixels:
+// byte 0: the low bit of the colour index of each pixel in the row
+// byte 1: the high bit of the colour index of each pixel in the row
+// The most significant bit holds the leftmost pixel
+ByteAddressBuffer TileData : register(t1, RENDER_PASS_REGISTER_SPACE);
 
 // Every constant buffer needs to be 256 byte aligned
 // So we try to pack as much data together into 1 buffer
+// Layout must match TilemapRenderingMetaData in background_pass.h
 cbuffer RenderingMetaData : register(b0, RENDER_PASS_REGISTER_SPACE)
 {
-  // Tile texture data
-  int texture_tiles_per_row;        // the number of tiles per tile row in the texture
-  float2 inv_tile_texture_size;          // the inverse of the width of a single tile in the texture
-
   // Render target data
   uint screen_tiles_per_row;        // the number of tiles per tile row on the screen
+  uint palette;                     // maps colour indices onto shades, same layout as the Game Boy's rBGP register
   float2 inv_tile_screen_size;      // the inverse of the width of a single tile on the screen
-  
+
   int2 screen_pixel_offset;         // the extra offset of a tile using vintage pixel size
   float2 inv_pixel_screen_size;     // the inverse size of a single vintage pixel
 };
 
+static const uint TILE_SIZE_PX = 8;
+static const uint NUM_BYTES_PER_TILE_ROW = 2;
+static const uint NUM_BYTES_PER_TILE = TILE_SIZE_PX * NUM_BYTES_PER_TILE_ROW;
+
 // Vertices expected for this shader are meant to spawn the entire screen
 // as in, without any transforms, it will cover { 0, 0 } until { 1, 1 } of the window
-// This shader transforms the vertex positions and UVs to only span the size a single
-// tile takes up in the render target and in the tileset texture
+// This shader transforms the vertex positions to only span the size a single
+// tile takes up in the render target
 
 struct VertexIn
 {
   float2 PosL : POSITION; // The position of the vertex in local space
-  float2 Uv : TEXCOORD0; // The UV of the vertex
+  float2 Uv : TEXCOORD0; // The UV of the vertex, ranging from { 0, 0 } top left of the tile to { 1, 1 } bottom right
 
   uint instanceId : SV_InstanceID; // The instance the vertex belongs to
 };
@@ -39,7 +53,8 @@ struct VertexIn
 struct VertexOut
 {
   float4 PosH : SV_POSITION;
-  float2 Uv : TEXCOORD0;
+  float2 TileUv : TEXCOORD0;                  // UV within the tile, used to calculate which pixel of the tile to draw
+  nointerpolation uint TileIdx : TEXCOORD1;   // The index of the tile in the tile data
 };
 
 // Convert a index into a 2D coordinate.
@@ -55,8 +70,6 @@ uint2 index_to_coord(uint tileIdx, uint width)
 
 float4 calculate_vertex_position(VertexIn vin)
 {
-  VertexOut vout;
-
   // Calculate where on the screen the tile needs to go
   // The result holds 2D coordinate as indices
   // eg (x: 1, y: 3) -> tile on the 4th row, at 2nd column
@@ -71,34 +84,34 @@ float4 calculate_vertex_position(VertexIn vin)
 
   pos.x += screen_pixel_offset.x * inv_pixel_screen_size.x;
   pos.y += screen_pixel_offset.y * inv_pixel_screen_size.y;
-   
+
   // Offset the position to this position
   return float4(pos, 0.5f, 1.0f);
 }
 
-float2 calculate_vertex_uv(VertexIn vin)
+uint load_tile_index(uint instanceId)
 {
   // For example:
-  // Let's say you have the following TileIndexIntoTextureBuffer
+  // Let's say you have the following ScreenTileIndices
   // +-------+-------+-------+-------+-------+-------+-------+-------+
   // |   10  |   10  |  11   |   11  |   5   |   5   |   5   |   5   |
   // +-------+-------+-------+-------+-------+-------+-------+-------+
   // and you're currently processing a tile instance of idx 1
   // That'd mean you're expecting a final result of tile idx == 10
-  // As you're processing a tile which is the 10th tile in the texture
+  // As you're processing a tile which is the 10th tile in the tile data
 
   // The offset value from which we load needs to be 4 byte aligned.
   // see: https://learn.microsoft.com/en-us/windows/win32/direct3d11/direct3d-11-advanced-stages-cs-resources#byte-address-buffer
   // That's why we load 4 bytes from the lower aligned value based on the instance ID
   // Then we shift it so we get correct byte out and that's what we use as index
-  uint tile_idx_offset = vin.instanceId & ~3; // mask away the lower bits, so we're always aligning down to a multiple of 4
-  uint result = TileIndexIntoTextureBuffer.Load(tile_idx_offset); // This always loads 4 bytes, not 1 byte
-  
+  uint tile_idx_offset = instanceId & ~3; // mask away the lower bits, so we're always aligning down to a multiple of 4
+  uint result = ScreenTileIndices.Load(tile_idx_offset); // This always loads 4 bytes, not 1 byte
+
   // Using the above example, we'd expect to have the following
   // tile_idx_offset == 0 (as 1 & ~3 == 0)
-  // result == { 10, 10, 11, 11 } == 0x0A0A0B0B <-- array of 4 bytes, 1 index per byte
+  // result == { 10, 10, 11, 11 } == 0x0B0B0A0A <-- array of 4 bytes, 1 index per byte, little endian
 
-  uint byte_offset = vin.instanceId & 3; // limit to the value { 0, 1, 2, 3 }
+  uint byte_offset = instanceId & 3; // limit to the value { 0, 1, 2, 3 }
   uint bit_offset = byte_offset * 8;
 
   // Using the above example, we'd expect to have the following
@@ -110,39 +123,18 @@ float2 calculate_vertex_uv(VertexIn vin)
   tile_idx &= 0x000000FF;
 
   // Using the above example, we'd expect the following
-  // tile_idx == 0x0A0B0B (after shift)
+  // tile_idx == 0x0B0B0A (after shift)
   // tile_idx == 0x0A == 10 (after mask)
-  
-  // We know that the tile instance we're currently processing maps to the 10th tile in the texture
-  // which is exactly what we're expecting
-  // We now have to move our UV coordinate to the correct location so that also maps to the UV location of the 10th tile
-
-  // Calculate the 2D coordinate of the tile in the texture
-  // The result holds 2D coordinate as indices
-  // eg (x: 1, y: 3) -> tile on the 4th row, at 2nd column
-  uint2 tex_tile_coord_idx = index_to_coord(tile_idx, texture_tiles_per_row);
-  
-  // Calculate the the top left uv coordinate of the tile we want
-  float2 tile_uv_start;
-  tile_uv_start.x = tex_tile_coord_idx.x * inv_tile_texture_size.x;
-  tile_uv_start.y = tex_tile_coord_idx.y * inv_tile_texture_size.y;
-
-  // Add the offset to the original uv offset
-  float2 uv = { 0.0, 0.0 };
-  uv.x += vin.Uv.x * inv_tile_texture_size.x;
-  uv.x += tile_uv_start.x;
-  uv.y += vin.Uv.y * inv_tile_texture_size.y;
-  uv.y += tile_uv_start.y;
-  
-  return uv;
+  return tile_idx;
 }
 
 VertexOut VSMain(VertexIn vin)
 {
   VertexOut vout;
-  
+
   vout.PosH = calculate_vertex_position(vin);
-  vout.Uv = calculate_vertex_uv(vin);
+  vout.TileUv = vin.Uv;
+  vout.TileIdx = load_tile_index(vin.instanceId);
 
   return vout;
 }
@@ -150,21 +142,37 @@ VertexOut VSMain(VertexIn vin)
 struct PS_INPUT
 {
   float4 PosH : SV_POSITION;
-  float2 Uv : TEXCOORD0;
+  float2 TileUv : TEXCOORD0;
+  nointerpolation uint TileIdx : TEXCOORD1;
 };
 
-SamplerState default_sampler : register(s0, RENDER_PASS_REGISTER_SPACE);
-Texture2D tile_texture : register(t0, RENDER_PASS_REGISTER_SPACE);
+// Decode the colour index (0-3) of a single pixel of a tile stored in 2bpp format
+uint load_color_index(uint tileIdx, uint2 pixel)
+{
+  // Every row of a tile is 2 bytes, so the row always starts at an even offset
+  // Meaning both bytes of the row are always in the same 4 byte aligned word
+  uint row_offset = tileIdx * NUM_BYTES_PER_TILE + pixel.y * NUM_BYTES_PER_TILE_ROW;
+  uint word = TileData.Load(row_offset & ~3);
+  uint row = word >> ((row_offset & 3) * 8);
+
+  // After the shift, bits 0-7 hold the low bitplane and bits 8-15 hold the high bitplane
+  // The leftmost pixel is stored in the most significant bit of each bitplane
+  uint bit = (TILE_SIZE_PX - 1) - pixel.x;
+  uint low_bit = (row >> bit) & 1;
+  uint high_bit = (row >> (8 + bit)) & 1;
+
+  return (high_bit << 1) | low_bit;
+}
 
 float4 PSMain(PS_INPUT pin) : SV_Target
 {
-  // As textures are not in sRGB color space, we have to convert them
-  float4 texture_color = tile_texture.Sample(default_sampler, pin.Uv);
+  // Calculate which pixel of the tile we're drawing
+  uint2 pixel = min(uint2(pin.TileUv * TILE_SIZE_PX), TILE_SIZE_PX - 1);
 
-  // Apply the diffuse strength on the final color
-  float4 color = float4(texture_color.rgb, 1.0f);
-  
-  return color;
+  // Look up the colour index of the pixel, convert it to a shade using the palette register
+  // then look up the colour of that shade in background colour palette 0
+  uint color_idx = load_color_index(pin.TileIdx, pixel);
+  uint shade = apply_palette_register(palette, color_idx);
+
+  return float4(bg_color(0, shade).rgb, 1.0f);
 }
-
-

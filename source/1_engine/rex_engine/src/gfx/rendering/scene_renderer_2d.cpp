@@ -6,7 +6,31 @@ namespace rex
 {
 	namespace gfx
 	{
+		namespace
+		{
+			// The original Game Boy's 4 shades, used until the game sets its own palettes
+			ScreenPalettes default_palettes()
+			{
+				const glm::vec4 shades[g_num_colors_per_palette] =
+				{
+					srgb_to_linear_color(0xFF, 0xFF, 0xFF),
+					srgb_to_linear_color(0xAA, 0xAA, 0xAA),
+					srgb_to_linear_color(0x55, 0x55, 0x55),
+					srgb_to_linear_color(0x00, 0x00, 0x00),
+				};
+
+				ScreenPalettes palettes{};
+				for (s32 i = 0; i < g_num_color_palettes * g_num_colors_per_palette; ++i)
+				{
+					palettes.bg[i] = shades[i % g_num_colors_per_palette];
+					palettes.obj[i] = shades[i % g_num_colors_per_palette];
+				}
+				return palettes;
+			}
+		}
+
 		SceneRenderer2D::SceneRenderer2D()
+			: m_lcd_frame(nullptr)
 		{
 			m_render_target = rex::gfx::gal::instance()->create_render_target(
 				gal::instance()->back_buffer_width(),
@@ -43,6 +67,30 @@ namespace rex
 			compositepass_creation_info.dst_render_target = rex::gfx::gal::instance()->backbuffer_rendertarget();
 			compositepass_creation_info.src_render_target = m_render_target.get();
 			m_composite_pass = rsl::make_unique<CompositePass>(compositepass_creation_info);
+
+			// draws a Game Boy frame directly from video memory
+			LcdPassCreationInfo lcdpass_creation_info{};
+			lcdpass_creation_info.render_target = m_render_target.get();
+			m_lcd_pass = rsl::make_unique<LcdPass>(lcdpass_creation_info);
+
+			// the colour palettes are shared by every pass that outputs colours
+			m_palettes_cb = gal::instance()->create_constant_buffer(sizeof(ScreenPalettes), "Palettes");
+			m_block_render_pass->set("Palettes", m_palettes_cb.get());
+			m_animated_sprites_pass->set("Palettes", m_palettes_cb.get());
+			m_lcd_pass->set("Palettes", m_palettes_cb.get());
+			set_palettes(default_palettes());
+		}
+
+		void SceneRenderer2D::set_palettes(const ScreenPalettes& palettes)
+		{
+			auto render_ctx = gal::instance()->new_render_ctx(nullptr, "Update Palettes");
+			render_ctx->update_buffer(m_palettes_cb.get(), &palettes, sizeof(palettes));
+			render_ctx->transition_buffer(m_palettes_cb.get(), ResourceState::VertexAndConstantBuffer);
+		}
+
+		void SceneRenderer2D::set_lcd_frame(const LcdFrame* frame)
+		{
+			m_lcd_frame = frame;
 		}
 
 		void SceneRenderer2D::new_frame()
@@ -71,9 +119,16 @@ namespace rex
 			rex::gfx::ScissorRect rect = { 0, 0, render_target_width, render_target_height };
 			render_ctx->set_scissor_rect(rect);
 
-			render_tilemap(render_ctx.get());
-			render_flipbook_animations(render_ctx.get());
-			render_dynamic_animations(render_ctx.get());
+			if (m_lcd_frame)
+			{
+				m_lcd_pass->render(render_ctx.get(), *m_lcd_frame);
+			}
+			else
+			{
+				render_tilemap(render_ctx.get());
+				render_flipbook_animations(render_ctx.get());
+				render_dynamic_animations(render_ctx.get());
+			}
 
 			m_composite_pass->render(render_ctx.get());
 		}

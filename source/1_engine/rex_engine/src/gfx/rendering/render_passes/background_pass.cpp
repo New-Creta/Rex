@@ -36,7 +36,7 @@ namespace rex
 
 			update_tilemaps(render_ctx.get(), params);
 			update_render_metadata(render_ctx.get(), params);
-			set("tile_texture", params.tileset->tileset_texture());
+			set("TileData", params.tileset->tile_data());
 		}
 
 		void BlockRenderPass::render(rex::gfx::RenderContext* renderCtx)
@@ -66,7 +66,6 @@ namespace rex
 
 			init_vb(render_ctx.get());
 			init_ib(render_ctx.get());
-			init_shader_params();
 			init_tile_render_info();
 		}
 		void BlockRenderPass::init_vb(rex::gfx::RenderContext* renderCtx)
@@ -105,12 +104,6 @@ namespace rex
 			// -----------------------------------------
 			renderCtx->update_buffer(m_tiles_ib_gpu.get(), tile_ib.data(), tile_ib.size() * sizeof(tile_ib[0]));
 			renderCtx->transition_buffer(m_tiles_ib_gpu.get(), rex::gfx::ResourceState::IndexBuffer);
-		}
-		void BlockRenderPass::init_shader_params()
-		{
-			rex::gfx::Sampler2D* default_sampler = rex::gfx::gal::instance()->common_sampler(rex::gfx::CommonSampler::Default2D);
-
-			set("default_sampler", default_sampler);
 		}
 		void BlockRenderPass::init_tile_render_info()
 		{
@@ -154,8 +147,11 @@ namespace rex
 			}
 			if (!m_screen_tilemap_gpu || m_screen_tilemap_gpu->size() < m_screen_tilemap_cpu->num_tiles())
 			{
-				m_screen_tilemap_gpu = rex::gfx::gal::instance()->create_unordered_access_buffer(m_screen_tilemap_cpu->num_tiles());
-				set("TileIndexIntoTextureBuffer", m_screen_tilemap_gpu.get());
+				// The shader reads the indices 4 bytes at a time, so round the size up to a multiple of 4
+				// otherwise the last few tiles would fall outside of the buffer's view
+				const s32 buffer_size = (m_screen_tilemap_cpu->num_tiles() + 3) & ~3;
+				m_screen_tilemap_gpu = rex::gfx::gal::instance()->create_unordered_access_buffer(buffer_size);
+				set("ScreenTileIndices", m_screen_tilemap_gpu.get());
 			}
 
 			// fill in the data and upload it to the gpu
@@ -183,19 +179,10 @@ namespace rex
 			// this is because ndc coordinates have a width of 2 (going from -1 to 1)
 			rsl::pointi8 tile_size = params.tileset->tile_size();
 
-			s32 tileset_width = params.tileset->tileset_texture()->width();
-			s32 tileset_height = params.tileset->tileset_texture()->height();
-
 			// ---------------
-			// TEXTURE INFO
+			// PALETTE INFO
 			// ---------------
-			rsl::vec2 uv_size{};
-			uv_size.x = tile_size.x / (f32)tileset_width;
-			uv_size.y = tile_size.y / (f32)tileset_height;
-
-			m_render_metadata.texture_tiles_per_row = params.tileset->num_tiles_per_row();
-			m_render_metadata.inv_texture_width = uv_size.x;
-			m_render_metadata.inv_texture_height = uv_size.y;
+			m_render_metadata.palette = params.bg_palette;
 
 			// ---------------
 			// TILE INFO

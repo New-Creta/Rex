@@ -59,5 +59,6 @@ namespace pokemon
 		rex::AnimatedSprite* m_animated_sprite;
 		s8 m_speed;
 		PlayerMovementState m_movement_state;
+		s32 m_walk_counter; // number of ticks left in the current step, 0 when standing on a square
 	};
 }
