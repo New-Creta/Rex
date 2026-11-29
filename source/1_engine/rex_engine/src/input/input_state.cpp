@@ -7,6 +7,7 @@
 #include "rex_engine/event_system/events/input/key_up.h"
 #include "rex_engine/event_system/events/input/os_key_down.h"
 #include "rex_engine/event_system/events/input/os_key_up.h"
+#include "rex_engine/event_system/events/window/window_deactivated.h"
 
 #include "rex_engine/engine/engine.h"
 
@@ -18,6 +19,7 @@ namespace rex
 	{
 		event_system::instance()->subscribe<OSKeyDown>([this](const OSKeyDown& ev) { on_os_key_down(ev); });
 		event_system::instance()->subscribe<OSKeyUp>([this](const OSKeyUp& ev) { on_os_key_up(ev); });
+		event_system::instance()->subscribe<WindowDeactivated>([this](const WindowDeactivated& /*ev*/) { release_all_keys(); });
 	}
 
 	void InputState::tick()
@@ -56,6 +58,14 @@ namespace rex
 	void InputState::on_os_key_up(const OSKeyUp& ev)
 	{
 		m_key_states[ev.key()] = -1;
+	}
+	void InputState::release_all_keys()
+	{
+		// Marking the keys as released sends out their key up events on the next tick, like a normal release
+		for (auto& [key, num_ticks_pressed] : m_key_states)
+		{
+			num_ticks_pressed = -1;
+		}
 	}
 
 }
