@@ -104,6 +104,12 @@ namespace pokemon
 
 	void PlayerCharacter::move(rex::Direction direction, rsl::string_view idleAnim, rsl::string_view walkAnim)
 	{
+		// a walk that just sarted can't be interrrupted, wait until it can be before handling new movement
+		if (!m_animated_sprite->can_be_interrupted())
+		{
+			return;
+		}
+
 		// If we're moving already but not in the direction indicate by the direction for this func
 		// then do not do anything as we have to finish our walking animation before we're allowed to process input
 		if (m_walk_counter > 0 && m_facing_direction != direction)
