@@ -41,7 +41,7 @@ namespace rex
 
 		void LcdPass::render(RenderContext* renderCtx, const LcdFrame& frame)
 		{
-			// The whole frame is ~9.5KB, uploading it every frame is cheaper than tracking what changed
+			// The whole frame is ~9.9KB, uploading it every frame is cheaper than tracking what changed
 			renderCtx->update_buffer(m_lcd_gpu.get(), &frame, sizeof(frame));
 			renderCtx->transition_buffer(m_lcd_gpu.get(), ResourceState::PixelShaderResource);
 

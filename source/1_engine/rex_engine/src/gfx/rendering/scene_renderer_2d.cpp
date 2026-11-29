@@ -32,9 +32,11 @@ namespace rex
 		SceneRenderer2D::SceneRenderer2D()
 			: m_lcd_frame(nullptr)
 		{
+			// Everything is drawn at the Game Boy's native resolution
+			// The composite pass upscales it to the back buffer afterwards
 			m_render_target = rex::gfx::gal::instance()->create_render_target(
-				gal::instance()->back_buffer_width(),
-				gal::instance()->back_buffer_height(),
+				lcd::g_screen_width_px,
+				lcd::g_screen_height_px,
 				TextureFormat::Unorm4Srgb
 				);
 			auto render_ctx = gal::instance()->new_render_ctx(nullptr, "Initialize 2D Scene Renderer Render Target");
@@ -102,16 +104,13 @@ namespace rex
 		{
 			auto render_ctx = gal::instance()->new_render_ctx(nullptr, "2D Scene Render");
 
-			// This is likely not needed
-			BackBufferRenderTarget* render_target = rex::gfx::gal::instance()->backbuffer_rendertarget();
-			render_ctx->set_render_target(render_target);
-			render_ctx->clear_render_target(render_target);
-
+			// The back buffer doesn't need clearing, the composite pass writes every one of its pixels
 			render_ctx->transition_buffer(m_render_target.get(), ResourceState::RenderTarget);
+			render_ctx->set_render_target(m_render_target.get());
 			render_ctx->clear_render_target(m_render_target.get());
 
-			f32 render_target_width = static_cast<f32>(render_target->width());
-			f32 render_target_height = static_cast<f32>(render_target->height());
+			f32 render_target_width = static_cast<f32>(m_render_target->width());
+			f32 render_target_height = static_cast<f32>(m_render_target->height());
 
 			rex::gfx::Viewport viewport = { glm::vec2(0.0f, 0.0f), glm::vec2(render_target_width, render_target_height), 0.0f, 1.0f };
 			render_ctx->set_viewport(viewport);

@@ -10,6 +10,8 @@
 #include "pokemon/system/gfx_library.h"
 #include "pokemon/system/hardware.h"
 #include "pokemon/system/joypad.h"
+#include "pokemon/system/palette_commands.h"
+#include "pokemon/system/super_game_boy.h"
 
 namespace pokemon
 {
@@ -45,6 +47,8 @@ namespace pokemon
     Hardware m_hw;
     Joypad m_joypad;
     GfxLibrary m_gfx;
+    SuperGameBoy m_sgb;
+    PaletteCommands m_palette_commands;
     GameContext m_ctx;
 
     // Runs the game at the Game Boy's frame rate, regardless of the display's refresh rate

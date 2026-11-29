@@ -126,6 +126,14 @@ namespace pokemon
 		void write_scx_at_line(u8 line, u8 value);
 
 		// ---------------------------------
+		// Super Game Boy
+		// ---------------------------------
+		// Colour the frame with a Super Game Boy from now on
+		void enable_sgb();
+		// Access the palette of an 8x8 cell of the Super Game Boy's attribute map
+		u8* sgb_attribute(s32 x, s32 y);
+
+		// ---------------------------------
 		// Frame
 		// ---------------------------------
 		void vblank();

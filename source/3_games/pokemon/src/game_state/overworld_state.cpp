@@ -106,10 +106,9 @@ namespace pokemon
 		look_ahead.x = constants::g_camera_look_ahead.x;
 		look_ahead.y = constants::g_camera_look_ahead.y;
 
-		glm::vec2 zoom{};
-
-		zoom.x = static_cast<f32>(rex::gfx::gal::instance()->back_buffer_width() / constants::g_screen_width);
-		zoom.y = static_cast<f32>(rex::gfx::gal::instance()->back_buffer_height() / constants::g_screen_height);
+		// The scene is rendered at the Game Boy's native resolution and upscaled afterwards
+		// so every Game Boy pixel is exactly 1 pixel on the render target
+		glm::vec2 zoom(1.0f, 1.0f);
 
 		m_camera = rsl::make_unique<rex::gfx::Camera2D>(res_size, look_ahead, zoom);
 	}

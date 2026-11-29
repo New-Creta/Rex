@@ -4,6 +4,7 @@
 #include "pokemon/system/gfx_library.h"
 #include "pokemon/system/hardware.h"
 #include "pokemon/system/joypad.h"
+#include "pokemon/system/palette_commands.h"
 
 #include "rex_std/string.h"
 
@@ -16,6 +17,7 @@ namespace pokemon
 		Hardware& hw;
 		Joypad& joypad;
 		const GfxLibrary& gfx;
+		PaletteCommands& palettes;
 	};
 
 	// Poll the joypad and return true if the user wants to skip ahead

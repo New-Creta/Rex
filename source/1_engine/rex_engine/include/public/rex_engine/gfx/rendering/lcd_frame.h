@@ -12,7 +12,8 @@ namespace rex
 		// object attribute memory (sprites) and a handful of registers.
 		// LcdFrame holds all of that, laid out the same way the Game Boy does,
 		// so a game can write to it the same way the original game wrote to the hardware.
-		// The whole frame is ~9.5KB and gets uploaded to the GPU as a single byte buffer.
+		// It also holds what a Super Game Boy needs to colour the frame (see the sgb namespace below).
+		// The whole frame is ~9.9KB and gets uploaded to the GPU as a single byte buffer.
 		// The pixel shader (lcd.hlsl) then draws the frame the same way the LCD would.
 
 		namespace lcd
@@ -56,6 +57,20 @@ namespace rex
 			constexpr u8 g_oam_behind_bg = 1 << 7;
 		}
 
+		// The Super Game Boy colours the picture the LCD outputs.
+		// It splits the screen into a grid of 8x8 pixel cells, the attribute map, and every cell picks 1 of 4 colour palettes.
+		// The grid is fixed to the screen, so it doesn't scroll with the background,
+		// and it doesn't know whether a pixel came from the background or a sprite, sprites get the palette of the cell they're drawn in.
+		namespace sgb
+		{
+			constexpr s32 g_attribute_map_width = lcd::g_screen_width_px / lcd::g_tile_size_px;   // 20 cells
+			constexpr s32 g_attribute_map_height = lcd::g_screen_height_px / lcd::g_tile_size_px; // 18 cells
+			constexpr s32 g_attribute_map_size = g_attribute_map_width * g_attribute_map_height;
+
+			// The number of colour palettes a cell can pick from
+			constexpr s32 g_num_palettes = 4;
+		}
+
 		// The registers that decide how a single scanline is drawn.
 		// Games change these in the middle of a frame for effects (eg. scrolling only part of the screen)
 		// so they're stored per scanline.
@@ -79,9 +94,16 @@ namespace rex
 			rsl::array<u8, lcd::g_num_bg_maps * lcd::g_bg_map_size> bg_maps;              // $9800-$9FFF
 			rsl::array<u8, lcd::g_num_oam_entries * lcd::g_num_bytes_per_oam_entry> oam;  // $FE00-$FE9F
 			rsl::array<LcdLineRegisters, lcd::g_screen_height_px> line_registers;
+
+			// Super Game Boy
+			// The palette (0-3) of every 8x8 cell of the screen, row by row starting at the top left. 1 byte per cell
+			rsl::array<u8, sgb::g_attribute_map_size> sgb_attributes;
+			// Non zero when the frame is coloured by a Super Game Boy, using the attribute map.
+			// Stored as 4 bytes as the shader reads 4 bytes at a time
+			u32 sgb_enabled;
 		};
 
 		static_assert(sizeof(LcdLineRegisters) == 8, "LcdLineRegisters layout must match lcd.hlsl");
-		static_assert(sizeof(LcdFrame) == 6144 + 2048 + 160 + 1152, "LcdFrame layout must match lcd.hlsl");
+		static_assert(sizeof(LcdFrame) == 6144 + 2048 + 160 + 1152 + 360 + 4, "LcdFrame layout must match lcd.hlsl");
 	}
 }

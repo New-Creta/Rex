@@ -188,8 +188,9 @@ namespace pokemon
 				title_screen_copy_tile_map_to_vram(vram::vBGMap0);
 			});
 		add_delay3(program);
-		program.add_instant([&hw]()
+		program.add_instant([this, &hw]()
 			{
+				m_ctx.palettes.run(SetPal::TitleScreen);
 				hw.gb_pal_normal();
 				hw.rOBP0 = 0b11100100;
 			});

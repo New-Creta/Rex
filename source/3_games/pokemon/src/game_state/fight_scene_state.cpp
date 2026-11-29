@@ -89,6 +89,7 @@ namespace pokemon
 		// PlayIntroScene
 		program.add_instant([this, &hw]()
 			{
+				m_ctx.palettes.run(SetPal::NidorinoIntro);
 				const u8 palette = ldpal(SHADE_BLACK, SHADE_DARK, SHADE_LIGHT, SHADE_WHITE);
 				hw.rBGP = palette;
 				hw.rOBP0 = palette;

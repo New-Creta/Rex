@@ -58,6 +58,8 @@ namespace pokemon
 		m_lcd.tile_data.fill(0);
 		m_lcd.bg_maps.fill(0);
 		m_lcd.oam.fill(0);
+		m_lcd.sgb_attributes.fill(0);
+		m_lcd.sgb_enabled = 0;
 		end_frame();
 	}
 
@@ -97,6 +99,20 @@ namespace pokemon
 	{
 		m_raster_writes.push_back(RasterWrite{ line, value });
 		rSCX = value;
+	}
+
+	// ---------------------------------
+	// Super Game Boy
+	// ---------------------------------
+	void Hardware::enable_sgb()
+	{
+		m_lcd.sgb_enabled = 1;
+	}
+
+	u8* Hardware::sgb_attribute(s32 x, s32 y)
+	{
+		REX_ASSERT_X(x >= 0 && x < rex::gfx::sgb::g_attribute_map_width && y >= 0 && y < rex::gfx::sgb::g_attribute_map_height, "Cell ({}, {}) is outside of the attribute map", x, y);
+		return m_lcd.sgb_attributes.data() + y * rex::gfx::sgb::g_attribute_map_width + x;
 	}
 
 	// ---------------------------------
