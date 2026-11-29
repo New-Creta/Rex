@@ -9,7 +9,7 @@ namespace pokemon
 	namespace
 	{
 		// The black bars are shown for 64 frames before the shooting star starts
-		constexpr s32 g_finished_frame = 64;
+		constexpr s32 g_black_borders_finished_frame = 64;
 	}
 
 	BlackBordersState::BlackBordersState(GameContext& ctx)
@@ -41,7 +41,7 @@ namespace pokemon
 			hw.rLCDC |= lcd::g_lcdc_bg_map_9c00;
 		}
 
-		if (frameIdx == g_finished_frame)
+		if (frameIdx == g_black_borders_finished_frame)
 		{
 			return GameState::GamefreakLogo;
 		}

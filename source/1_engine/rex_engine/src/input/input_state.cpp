@@ -22,18 +22,26 @@ namespace rex
 
 	void InputState::tick()
 	{
-		rsl::unordered_map<KeyCode, s32> temp_key_states = m_key_states;
-		for (auto& [key, ticks] : temp_key_states)
+		auto key_state_it = m_key_states.begin();
+		while (key_state_it != m_key_states.end())
 		{
-			if (ticks >= 0)
+			const KeyCode key = key_state_it->key;
+			s32& num_ticks_pressed = key_state_it->value;
+			const bool is_released = num_ticks_pressed < 0;
+
+			if (is_released)
 			{
-				event_system::instance()->enqueue_event(KeyDown(key, ticks));
-				m_key_states[key]++;
+				event_system::instance()->enqueue_event(KeyUp(key));
+
+				// Erasing returns the key state after the erased one, so the loop can continue from there
+				key_state_it = m_key_states.erase(key_state_it);
 			}
 			else
 			{
-				event_system::instance()->enqueue_event(KeyUp(key));
-				m_key_states.erase(key);
+				event_system::instance()->enqueue_event(KeyDown(key, num_ticks_pressed));
+				++num_ticks_pressed;
+
+				++key_state_it;
 			}
 		}
 	}

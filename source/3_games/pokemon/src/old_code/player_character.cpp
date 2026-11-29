@@ -1,6 +1,7 @@
 #include "pokemon/old_code/player_character.h"
 
 #include "rex_engine/engine/asset_db.h"
+#include "rex_engine/input/active_input_mappings.h"
 
 #include "rex_engine/gfx/graphics.h"
 
@@ -38,6 +39,11 @@ namespace pokemon
 	{
 		init_input();
 		init_sprite();
+	}
+
+	PlayerCharacter::~PlayerCharacter()
+	{
+		rex::active_input_mappings::instance()->remove(m_input_mappings);
 	}
 
 	void PlayerCharacter::tick()
@@ -78,15 +84,17 @@ namespace pokemon
 	{
 		m_input_mappings = rex::asset_db::instance()->load<rex::InputMapping>("Pokemon/inputs/player_input.json");
 
-		m_input_mappings->bind_action("walk_up",			[this](const rex::KeyState& /*info*/) { move_up();		});
-		m_input_mappings->bind_action("walk_down",		[this](const rex::KeyState& /*info*/) { move_down();	});
-		m_input_mappings->bind_action("walk_left",		[this](const rex::KeyState& /*info*/) { move_left();	});
-		m_input_mappings->bind_action("walk_right",		[this](const rex::KeyState& /*info*/) { move_right(); });
+		m_input_bindings[0] = m_input_mappings->bind_action("walk_up",		[this](const rex::KeyState& /*info*/) { move_up();		});
+		m_input_bindings[1] = m_input_mappings->bind_action("walk_down",	[this](const rex::KeyState& /*info*/) { move_down();	});
+		m_input_bindings[2] = m_input_mappings->bind_action("walk_left",	[this](const rex::KeyState& /*info*/) { move_left();	});
+		m_input_bindings[3] = m_input_mappings->bind_action("walk_right",	[this](const rex::KeyState& /*info*/) { move_right(); });
 
-		m_input_mappings->bind_action("idle_up",			[this](const rex::KeyState& /*info*/) { go_idle(); });
-		m_input_mappings->bind_action("idle_down",		[this](const rex::KeyState& /*info*/) { go_idle(); });
-		m_input_mappings->bind_action("idle_left",		[this](const rex::KeyState& /*info*/) { go_idle(); });
-		m_input_mappings->bind_action("idle_right",		[this](const rex::KeyState& /*info*/) { go_idle();  });
+		m_input_bindings[4] = m_input_mappings->bind_action("idle_up",		[this](const rex::KeyState& /*info*/) { go_idle(); });
+		m_input_bindings[5] = m_input_mappings->bind_action("idle_down",	[this](const rex::KeyState& /*info*/) { go_idle(); });
+		m_input_bindings[6] = m_input_mappings->bind_action("idle_left",	[this](const rex::KeyState& /*info*/) { go_idle(); });
+		m_input_bindings[7] = m_input_mappings->bind_action("idle_right",	[this](const rex::KeyState& /*info*/) { go_idle(); });
+
+		rex::active_input_mappings::instance()->add(m_input_mappings);
 	}
 	void PlayerCharacter::init_sprite()
 	{
