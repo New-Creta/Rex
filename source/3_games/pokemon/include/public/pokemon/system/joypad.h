@@ -4,6 +4,8 @@
 
 #include "pokemon/constants/input_constants.h"
 
+#include "rex_std/string_view.h"
+
 namespace pokemon
 {
 	// The Game Boy's joypad. Which keys map onto which button is defined in data (inputs/joypad.json).
@@ -25,7 +27,8 @@ namespace pokemon
 		u8 pressed() const;
 
 	private:
-		void bind(const char* button, u8 bit);
+		// Binds the press and release actions of a button. The names must match the ones in inputs/joypad.json
+		void bind(rsl::string_view downAction, rsl::string_view upAction, u8 bit);
 
 	private:
 		// Updated by input events, read in poll()
