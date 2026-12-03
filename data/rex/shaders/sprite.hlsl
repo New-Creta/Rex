@@ -1,5 +1,6 @@
 #include "defines.hlsl"
 #include "utils.hlsl" // for is_bit_set
+#include "palettes.hlsl"
 
 // Bit field indexes for the bit flags bellow in the per instance buffer
 #define FLIP_X_BIT              1 // 0b01
@@ -49,7 +50,7 @@ StructuredBuffer<PerInstanceData> instance_data : register(t0, RENDER_PASS_REGIS
 
 struct VertexIn
 {
-  float3 PosL : POSITION;             // The position of the vertex in local space. This should always be one of the corners of the screen
+  float3 LocalPos : POSITION;             // The position of the vertex in local space. This should always be one of the corners of the screen
   float2 Uv : TEXCOORD0;              
   uint InstanceId : SV_InstanceID;
 };
@@ -66,7 +67,7 @@ float4 calculate_vertex_position(VertexIn vin)
   VertexOut vout;
 
   // Scale the vertex position from NDC -> (0, 1)
-  float2 scaled_vertex_pos = vin.PosL.xy;
+  float2 scaled_vertex_pos = vin.LocalPos.xy;
   scaled_vertex_pos *= 0.5f;
   scaled_vertex_pos += 0.5f;
   
@@ -89,7 +90,7 @@ float4 calculate_vertex_position(VertexIn vin)
   pos.y -= (instance_data[vin.InstanceId].position.y * inv_vintage_pixel_screen_size.y); // offset the vertex to where we want on screen
     
   // Store the Z value as well, as it'll be used to draw the background over the sprite if required
-  return float4(pos, vin.PosL.z, 1.0f);
+  return float4(pos, vin.LocalPos.z, 1.0f);
 }
 
 float2 calculate_vertex_uv(VertexIn vin)
@@ -154,31 +155,31 @@ Texture2D background_texture : register(t2, RENDER_PASS_REGISTER_SPACE);
 float4 PSMain(PS_INPUT pin) : SV_Target
 {
   float2 uv_in_map = pin.PosH.xy / render_target_size;
-  float3 white_color = { 1.0f, 1.0f, 1.0f };
- 
+
   if (pin.PosH.z < 0.5f && is_bit_set(instance_data[pin.InstanceId].bit_flags, RENDER_BOTTOM_BEHIND_BG)) // only the bottom half of the sprite
   {
     float4 background_color = background_texture.Sample(default_sampler, uv_in_map);
-    background_color.a = 1.0f;
 
-    // check if the pixel in the background is white or not
-    // if it is not white, discard the pixel, allowing the background to remain
-    if (!is_equal(background_color.rgb, white_color))
+    // check if the pixel in the background is the background's shade 0 colour or not
+    // if it is not, discard the pixel, allowing the background to remain
+    if (!is_equal(background_color.rgb, bg_color(0, 0).rgb))
     {
       discard;
     }
   }
-  
+
+  // The sprite textures are grayscale, white being colour index 0 and black colour index 3
+  // TODO: overworld sprites should be stored in 2bpp format and use rOBP0/rOBP1, like the LCD pass does
   float4 texture_color = sprite_texture.Sample(default_sampler, pin.Uv);
-  float4 final_color = float4(texture_color.rgb, 1.0f);
-  
-  // filter out white color, as this is meant to represent it's transparent
-  if (is_equal(final_color.rgb, white_color))
+  uint color_idx = 3 - (uint)round(texture_color.r * 3.0f);
+
+  // colour index 0 is transparent for sprites
+  if (color_idx == 0)
   {
-    final_color = float4(1.0f, 0.0f, 0.0f, 0.0f);
+    return float4(0.0f, 0.0f, 0.0f, 0.0f);
   }
-    
-  return final_color;
+
+  return float4(obj_color(0, color_idx).rgb, 1.0f);
 }
 
 

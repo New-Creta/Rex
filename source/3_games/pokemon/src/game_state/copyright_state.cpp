@@ -1,53 +1,90 @@
 #include "pokemon/game_state/copyright_state.h"
 
-#include "rex_engine/memory/memory_types.h"
-#include "rex_engine/engine/engine.h"
-#include "rex_engine/filesystem/path.h"
-
-#include "pokemon/system/tiles.h"
-
 namespace pokemon
 {
-	CopyrightState::CopyrightState()
+	namespace
+	{
+		// The frames on which something happens, see PlayShootingStar
+		constexpr s32 g_load_copyright_frame = 3;                                 // ClearScreen waits 3 frames (Delay3)
+		constexpr s32 g_clear_copyright_frame = g_load_copyright_frame + 180;    // the copyright is shown for 180 frames
+		constexpr s32 g_finished_frame = g_clear_copyright_frame + 3;            // ClearScreen waits 3 frames (Delay3)
+
+		// CopyrightTextString, engine/movie/title.asm
+		constexpr u8 g_copyright_text[3][17] =
+		{
+			{ 0x60,0x61,0x62,0x61,0x63,0x61,0x64,0x7F,0x65,0x66,0x67,0x68,0x69,0x6A },                // ©'95.'96.'98 Nintendo
+			{ 0x60,0x61,0x62,0x61,0x63,0x61,0x64,0x7F,0x6B,0x6C,0x6D,0x6E,0x6F,0x70,0x71,0x72 },      // ©'95.'96.'98 Creatures inc.
+			{ 0x60,0x61,0x62,0x61,0x63,0x61,0x64,0x7F,0x73,0x74,0x75,0x76,0x77,0x78,0x79,0x7A,0x7B }, // ©'95.'96.'98 GAME FREAK inc.
+		};
+		constexpr s32 g_copyright_text_length[3] = { 14, 16, 17 };
+	}
+
+	CopyrightState::CopyrightState(GameContext& ctx)
 		: StateTask(
 			[this]() { begin(); },
 			[this](s32 frameIdx) { return tick(frameIdx); },
 			[this]() { end(); }
 		)
+		, m_ctx(ctx)
 	{
 
 	}
 
 	void CopyrightState::begin()
 	{
-		// Load the copyright tiles into memory and send it to the gpu
-		rex::scratch_string copyright_tiles = rex::path::join(rex::engine::instance()->project_root(), "gfx", "splash", "copyright.png");
-		rex::scratch_string gamefreak_tiles = rex::path::join(rex::engine::instance()->project_root(), "gfx", "title", "gamefreak_inc.png");
+		// PlayIntro
+		m_ctx.hw.hAutoBGTransferEnabled = true;
 
-		s32 dst_start = 0;
-		dst_start += tiles::instance()->load(copyright_tiles, dst_start);
-		dst_start += tiles::instance()->load(gamefreak_tiles, dst_start);
-
-		tiles::instance()->set_indices(
-			2, 7,
-			{
-				0x60, 0x61, 0x62, 0x61, 0x63, 0x61, 0x64, 0x7F, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A,										// ©'95.'96.'98 Nintendo
-				0x60, 0x61, 0x62, 0x61, 0x63, 0x61, 0x64, 0x7F, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x71, 0x72,				// ©'95.'96.'98 	 inc.
-				0x60, 0x61, 0x62, 0x61, 0x63, 0x61, 0x64, 0x7F, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x7B, // ©'95.'96.'98 GAME FREAK inc.
-			}
-			);
+		// PlayShootingStar
+		m_ctx.palettes.run(SetPal::GameFreakIntro);
 	}
 	GameState CopyrightState::tick(s32 frameIdx)
 	{
-		const s16 num_frames_to_be_active = 180;
-		if (frameIdx > num_frames_to_be_active)
+		Hardware& hw = m_ctx.hw;
+
+		switch (frameIdx)
 		{
-			return pokemon::GameState::BlackBorders;
+		case 0:
+			// LoadCopyrightAndTextBoxTiles
+			hw.hWY = 0;
+			hw.clear_screen();
+			break;
+		case g_load_copyright_frame:
+			// LoadTextBoxTilePatterns
+			m_ctx.gfx.load_into_vram(hw, vram::vChars2 + tiles(0x60), "Pokemon/gfx/font/font_extra.png");
+			load_copyright_tiles();
+			hw.rBGP = ldpal(SHADE_BLACK, SHADE_DARK, SHADE_LIGHT, SHADE_WHITE);
+			break;
+		case g_clear_copyright_frame:
+			hw.clear_screen();
+			break;
+		case g_finished_frame:
+			return GameState::BlackBorders;
+		default:
+			break;
 		}
-		return pokemon::GameState::Copyright;
+
+		return GameState::Copyright;
 	}
 	void CopyrightState::end()
 	{
 
+	}
+
+	void CopyrightState::load_copyright_tiles()
+	{
+		// LoadCopyrightTiles: copyright.2bpp and gamefreak_inc.2bpp are next to each other in ROM and copied together
+		s32 num_tiles = m_ctx.gfx.load_into_vram(m_ctx.hw, vram::vChars2 + tiles(0x60), "Pokemon/gfx/splash/copyright.png");
+		m_ctx.gfx.load_into_vram(m_ctx.hw, vram::vChars2 + tiles(0x60 + num_tiles), "Pokemon/gfx/title/gamefreak_inc.png");
+
+		// hlcoord 2, 7 and PlaceString, "next" moves 2 rows down
+		for (s32 line = 0; line < 3; ++line)
+		{
+			u8* dst = m_ctx.hw.coord(2, 7 + line * 2);
+			for (s32 i = 0; i < g_copyright_text_length[line]; ++i)
+			{
+				dst[i] = g_copyright_text[line][i];
+			}
+		}
 	}
 }

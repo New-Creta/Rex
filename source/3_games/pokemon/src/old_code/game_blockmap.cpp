@@ -201,8 +201,6 @@ namespace pokemon
 
   void GameBlockMap::convert_blocks_to_tiles(const rex::Map* map)
   {
-    s32 tiles_per_row = map->blockset()->tileset()->tileset_texture()->width() / constants::g_tile_width_px;
-
     // Start the loop from this block, going left to right, top to down
     // Restricting to only the tiles that'll be rendered
     rsl::unique_array<u8> tiles = rsl::make_unique<u8[]>(width().get() * height().get());
@@ -235,7 +233,6 @@ namespace pokemon
 
         // Store the tile index in the cache
         tiles[current_tile_in_cache_idx] = tile_idx;
-        rsl::pointi8 tile_coord = coords::index_to_coord(tile_idx, tiles_per_row);
         current_tile_in_cache_idx++;
       }
     }

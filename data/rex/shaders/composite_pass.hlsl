@@ -7,7 +7,7 @@
 
 struct VertexIn
 {
-  float2 PosL : POSITION; // The position of the vertex in local space
+  float2 LocalPos : POSITION; // The position of the vertex in local space
   float2 Uv : TEXCOORD0; // The UV of the vertex
 };
 
@@ -21,7 +21,7 @@ VertexOut VSMain(VertexIn vin)
 {
   VertexOut vout;
   
-  vout.PosH = float4(vin.PosL, 0.0f, 1.0f);
+  vout.PosH = float4(vin.LocalPos, 0.0f, 1.0f);
   vout.Uv = vin.Uv;
 
   return vout;
@@ -33,18 +33,32 @@ struct PS_INPUT
   float2 Uv : TEXCOORD0;
 };
 
+// Layout must match CompositeMetaData in composite_pass.cpp
+cbuffer CompositeMetaData : register(b0, RENDER_PASS_REGISTER_SPACE)
+{
+  float2 dst_rect_top_left; // in pixels of the destination
+  float2 dst_rect_size;     // in pixels of the destination
+};
+
+// Must use point filtering, so the source's pixels stay sharp when upscaled
 SamplerState default_sampler : register(s0, RENDER_PASS_REGISTER_SPACE);
 Texture2D src_texture : register(t0, RENDER_PASS_REGISTER_SPACE);
 
 float4 PSMain(PS_INPUT pin) : SV_Target
 {
-  // As textures are not in sRGB color space, we have to convert them
-  float4 texture_color = src_texture.Sample(default_sampler, pin.Uv);
+  // The quad covers the entire destination, the source only covers the dst rect
+  float2 pixel_in_rect = pin.PosH.xy - dst_rect_top_left;
+  if (any(pixel_in_rect < 0.0f) || any(pixel_in_rect >= dst_rect_size))
+  {
+    return float4(0.0f, 0.0f, 0.0f, 1.0f);
+  }
 
-  // Apply the diffuse strength on the final color
-  float4 color = float4(texture_color.rgb, 1.0f);
-  
-  return color;
+  // SV_Position sits on the pixel's center, so with a whole number scale
+  // every destination pixel lands inside exactly 1 source pixel
+  float2 uv = pixel_in_rect / dst_rect_size;
+  float4 texture_color = src_texture.Sample(default_sampler, uv);
+
+  return float4(texture_color.rgb, 1.0f);
 }
 
 

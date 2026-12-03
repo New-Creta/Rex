@@ -3,61 +3,175 @@
 
 #include "rex_engine/diagnostics/log.h"
 
-#include "rex_engine/event_system/event_system.h"
-#include "rex_engine/event_system/events/input/key_down.h"
-#include "rex_engine/event_system/events/input/key_up.h"
-
+#include "rex_std/algorithm.h"
+#include "rex_std/utility.h"
 
 namespace rex
 {
 	DEFINE_LOG_CATEGORY(LogInputMapping);
 
-	InputMapping::InputMapping(rsl::unordered_map<rsl::string, InputAction>&& mappings)
-		: m_mappings(rsl::move(mappings))
-		, m_actions()
+	namespace
 	{
-		rex::event_system::instance()->subscribe<rex::KeyDown>(
-			[this](const rex::KeyDown& ev)
-			{
-				rex::KeyState input_info{};
-				input_info.action.device = InputDeviceType::Keyboard;
-				input_info.action.type = rex::InputActionType::Down;
-				input_info.action.data.key_code = ev.key();
-				input_info.ticks_pressed = ev.num_ticks();
-				
-				handle_input(input_info);
-			});
-		rex::event_system::instance()->subscribe<rex::KeyUp>(
-			[this](const rex::KeyUp& ev)
-			{
-				rex::KeyState input_info{};
-				input_info.action.device = InputDeviceType::Keyboard;
-				input_info.action.type = rex::InputActionType::Up;
-				input_info.action.data.key_code = ev.key();
-				input_info.ticks_pressed = -1;
-
-				handle_input(input_info);
-			});
+		// Binding ids start at 1, so a handle with id 0 isn't bound to anything
+		constexpr s32 g_invalid_binding_id = 0;
 	}
 
-	void InputMapping::handle_input(const rex::KeyState& inputInfo)
+	//-------------------------------------------------------------------------
+	bool ActionInputs::contains(const InputAction& input) const
 	{
-		auto it = m_actions.find(inputInfo.action);
-		if (it != m_actions.cend())
+		for (const rsl::optional<InputAction>& pc_input : pc_inputs)
 		{
-			it->value(inputInfo);
+			if (pc_input.has_value() && pc_input.value() == input)
+			{
+				return true;
+			}
+		}
+
+		return gamepad_input.has_value() && gamepad_input.value() == input;
+	}
+
+	//-------------------------------------------------------------------------
+	InputBindingHandle::InputBindingHandle()
+		: m_mapping(nullptr)
+		, m_binding_id(g_invalid_binding_id)
+	{}
+	InputBindingHandle::InputBindingHandle(InputMapping* mapping, s32 bindingId)
+		: m_mapping(mapping)
+		, m_binding_id(bindingId)
+	{}
+	InputBindingHandle::InputBindingHandle(InputBindingHandle&& other)
+		: m_mapping(rsl::exchange(other.m_mapping, nullptr))
+		, m_binding_id(rsl::exchange(other.m_binding_id, g_invalid_binding_id))
+	{}
+	InputBindingHandle::~InputBindingHandle()
+	{
+		reset();
+	}
+
+	InputBindingHandle& InputBindingHandle::operator=(InputBindingHandle&& other)
+	{
+		if (this != &other)
+		{
+			reset();
+			m_mapping = rsl::exchange(other.m_mapping, nullptr);
+			m_binding_id = rsl::exchange(other.m_binding_id, g_invalid_binding_id);
+		}
+
+		return *this;
+	}
+
+	void InputBindingHandle::reset()
+	{
+		if (is_bound())
+		{
+			m_mapping->unbind(m_binding_id);
+		}
+
+		m_mapping = nullptr;
+		m_binding_id = g_invalid_binding_id;
+	}
+	bool InputBindingHandle::is_bound() const
+	{
+		return m_mapping != nullptr && m_binding_id != g_invalid_binding_id;
+	}
+
+	//-------------------------------------------------------------------------
+	InputMapping::InputMapping(rsl::unordered_map<rsl::string, ActionInputs>&& mappings)
+		: m_name_to_idx()
+		, m_action_inputs()
+		, m_bindings()
+		, m_pending_bindings()
+		, m_next_binding_id(g_invalid_binding_id + 1)
+		, m_is_dispatching(false)
+	{
+		for (const auto& [name, inputs] : mappings)
+		{
+			m_name_to_idx.emplace(name, static_cast<s32>(m_action_inputs.size()));
+			m_action_inputs.push_back(inputs);
 		}
 	}
 
-	void InputMapping::bind_action(rsl::string_view name, input_action_callback&& callback)
+	void InputMapping::handle_input(const rex::KeyState& keyState)
 	{
-		auto it = m_mappings.find(name);
-		if (it == m_mappings.cend())
+		m_is_dispatching = true;
+
+		// Bindings unbound while handling input have their id set to invalid
+		// and get removed afterwards, so the bindings don't move around while their callbacks are called
+		for (const Binding& binding : m_bindings)
+		{
+			if (binding.id != g_invalid_binding_id && m_action_inputs[binding.action_idx].contains(keyState.action))
+			{
+				binding.callback(keyState);
+			}
+		}
+
+		m_is_dispatching = false;
+		apply_pending_changes();
+	}
+
+	InputBindingHandle InputMapping::bind_action(rsl::string_view name, input_action_callback&& callback)
+	{
+		auto it = m_name_to_idx.find(name);
+		if (it == m_name_to_idx.cend())
 		{
 			REX_ERROR(LogInputMapping, "'{}' is not a known mapping for '{}'", name, asset_db::instance()->asset_path(this));
+			return InputBindingHandle();
+		}
+
+		const s32 binding_id = m_next_binding_id++;
+		Binding binding{ binding_id, it->value, rsl::move(callback) };
+
+		// Adding to the bindings while their callbacks are called could reallocate them
+		if (m_is_dispatching)
+		{
+			m_pending_bindings.push_back(rsl::move(binding));
+		}
+		else
+		{
+			m_bindings.push_back(rsl::move(binding));
+		}
+
+		return InputBindingHandle(this, binding_id);
+	}
+
+	void InputMapping::unbind(s32 bindingId)
+	{
+		auto matches_id = [bindingId](const Binding& binding) { return binding.id == bindingId; };
+
+		auto pending_it = rsl::find_if(m_pending_bindings.begin(), m_pending_bindings.end(), matches_id);
+		if (pending_it != m_pending_bindings.end())
+		{
+			// Pending bindings aren't called yet, so they can be removed right away
+			m_pending_bindings.erase(pending_it);
 			return;
 		}
 
-		m_actions.emplace(it->value, rsl::move(callback));
+		auto it = rsl::find_if(m_bindings.begin(), m_bindings.end(), matches_id);
+		if (it == m_bindings.end())
+		{
+			return;
+		}
+
+		if (m_is_dispatching)
+		{
+			it->id = g_invalid_binding_id;
+		}
+		else
+		{
+			m_bindings.erase(it);
+		}
+	}
+
+	void InputMapping::apply_pending_changes()
+	{
+		m_bindings.erase(
+			rsl::remove_if(m_bindings.begin(), m_bindings.end(), [](const Binding& binding) { return binding.id == g_invalid_binding_id; }),
+			m_bindings.end());
+
+		for (Binding& binding : m_pending_bindings)
+		{
+			m_bindings.push_back(rsl::move(binding));
+		}
+		m_pending_bindings.clear();
 	}
 }

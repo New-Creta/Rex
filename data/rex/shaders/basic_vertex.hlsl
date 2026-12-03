@@ -15,7 +15,7 @@ cbuffer ViewData : register(b1, RENDER_PASS_REGISTER_SPACE)
 
 struct VertexIn
 {
-  float3 PosL : POSITION;
+  float3 LocalPos : POSITION;
   float3 Normal : NORMAL;
   float2 Uv : TEXCOORD0;
 };
@@ -32,7 +32,7 @@ VertexOut main(VertexIn vin)
   VertexOut vout;
 
   // Transform to homogeneous clip space.
-  float4 posW = mul(float4(vin.PosL, 1.0f), gWorld);
+  float4 posW = mul(float4(vin.LocalPos, 1.0f), gWorld);
   vout.PosH = mul(posW, gViewProj);
   
   // Transform the normal into world space

@@ -1,0 +1,2 @@
+- Allow excluding commandline arguments in release build
+- Move sharpmake and regis code into rex engine, provide exports scripts to export them into their own repo when needed

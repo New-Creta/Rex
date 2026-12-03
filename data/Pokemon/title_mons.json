@@ -1,0 +1,23 @@
+{
+  "_comment": "Pokemon randomly shown on the title screen, see data/pokemon/title_mons.asm. The first entry is shown first. Starters animate the title ball after scrolling out.",
+  "starters": [ "charmander", "squirtle", "bulbasaur" ],
+  "mons": [
+    "charmander",
+    "squirtle",
+    "bulbasaur",
+    "weedle",
+    "nidoranm",
+    "scyther",
+    "pikachu",
+    "clefairy",
+    "rhydon",
+    "abra",
+    "gastly",
+    "ditto",
+    "pidgeotto",
+    "onix",
+    "ponyta",
+    "magikarp"
+  ],
+  "front_pic_dir": "Pokemon/gfx/pokemon/front"
+}

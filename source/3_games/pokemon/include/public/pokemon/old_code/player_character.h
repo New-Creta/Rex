@@ -9,6 +9,7 @@
 
 #include "rex_engine/assets/animated_sprite.h"
 
+#include "rex_std/array.h"
 #include "rex_std/unordered_map.h"
 
 namespace pokemon
@@ -25,6 +26,12 @@ namespace pokemon
 	{
 	public:
 		PlayerCharacter();
+		PlayerCharacter(const PlayerCharacter&) = delete;
+		PlayerCharacter(PlayerCharacter&&) = delete;
+		~PlayerCharacter();
+
+		PlayerCharacter& operator=(const PlayerCharacter&) = delete;
+		PlayerCharacter& operator=(PlayerCharacter&&) = delete;
 
 		void tick();
 
@@ -56,8 +63,11 @@ namespace pokemon
 		rex::PixelCoord m_pos;
 		rex::Direction m_facing_direction;
 		rex::InputMapping* m_input_mappings;
+		// The walk and idle bindings for each of the 4 directions
+		rsl::array<rex::InputBindingHandle, 8> m_input_bindings;
 		rex::AnimatedSprite* m_animated_sprite;
 		s8 m_speed;
 		PlayerMovementState m_movement_state;
+		s32 m_walk_counter; // number of ticks left in the current step, 0 when standing on a square
 	};
 }

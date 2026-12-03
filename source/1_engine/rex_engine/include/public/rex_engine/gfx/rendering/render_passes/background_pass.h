@@ -33,15 +33,12 @@ namespace rex
 			RenderTargetBase* render_target;
 		};
 
+		// Layout must match the RenderingMetaData cbuffer in background.hlsl
 		struct TilemapRenderingMetaData
 		{
-			// Tile texture data
-			u32 texture_tiles_per_row;   // the number of tiles per row in the tileset texture
-			f32 inv_texture_width;       // the inverse width of the tileset texture, in pixels
-			f32 inv_texture_height;      // the inverse height of the tileset texture, in pixels
-
 			// Render target data
 			u32 screen_width_in_tiles;   // the number of tiles we render on a single row
+			u32 palette;                 // the background palette, same layout as the Game Boy's rBGP register
 			f32 inv_tile_screen_width;   // the inverse of the width of a single tile on the screen
 			f32 inv_tile_screen_height;  // the inverse of the height of a single tile on the screen
 
@@ -67,7 +64,6 @@ namespace rex
 
 			void init_vb(rex::gfx::RenderContext* renderCtx);
 			void init_ib(rex::gfx::RenderContext* renderCtx);
-			void init_shader_params();
 			void init_tile_render_info();
 
 			void update_tilemaps(rex::gfx::RenderContext* renderCtx, const SceneRenderParams& params);
@@ -90,6 +86,7 @@ namespace rex
 
 			// The UAV holding the indices of all the tiles to render
 			// starting from the top left, going to the bottom right
+			// Each index is a single byte, indexing into the tileset's 2bpp tile data
 			rsl::unique_ptr<rex::gfx::UnorderedAccessBuffer> m_screen_tilemap_gpu;
 
 			// The tilemap to render on screen.
