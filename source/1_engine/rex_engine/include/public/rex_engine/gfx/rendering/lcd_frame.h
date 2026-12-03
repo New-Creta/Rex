@@ -1,7 +1,9 @@
 #pragma once
 
 #include "rex_engine/engine/types.h"
+#include "rex_engine/diagnostics/assert.h"
 
+#include "rex_std/algorithm.h"
 #include "rex_std/array.h"
 
 namespace rex
@@ -13,7 +15,8 @@ namespace rex
 		// LcdFrame holds all of that, laid out the same way the Game Boy does,
 		// so a game can write to it the same way the original game wrote to the hardware.
 		// It also holds what a Super Game Boy needs to colour the frame (see the sgb namespace below).
-		// The whole frame is ~9.9KB and gets uploaded to the GPU as a single byte buffer.
+		// The whole frame is ~9.9KB and lives on the GPU as a single byte buffer.
+		// Only the bytes that changed get uploaded again (see LcdFrameChanges below), like video memory only changes when the game writes to it.
 		// The pixel shader (lcd.hlsl) then draws the frame the same way the LCD would.
 
 		namespace lcd
@@ -105,5 +108,114 @@ namespace rex
 
 		static_assert(sizeof(LcdLineRegisters) == 8, "LcdLineRegisters layout must match lcd.hlsl");
 		static_assert(sizeof(LcdFrame) == 6144 + 2048 + 160 + 1152 + 360 + 4, "LcdFrame layout must match lcd.hlsl");
+
+		// The sections of an LcdFrame.
+		// Changes are tracked per section, so a change in one section doesn't cause the bytes between it and another change to be uploaded
+		enum class LcdFrameSection
+		{
+			TileData,
+			BgMaps,
+			Oam,
+			LineRegisters,
+			Sgb, // the attribute map, followed by the enabled flag
+
+			Count
+		};
+		constexpr s32 g_num_lcd_frame_sections = static_cast<s32>(LcdFrameSection::Count);
+
+		// A range of bytes in an LcdFrame
+		struct LcdFrameRange
+		{
+			s32 offset; // in bytes from the start of the LcdFrame
+			s32 size;   // in bytes
+		};
+
+		// Where a section starts in an LcdFrame and how big it is
+		constexpr LcdFrameRange lcd_frame_section(LcdFrameSection section)
+		{
+			constexpr s32 tile_data_size = static_cast<s32>(sizeof(LcdFrame::tile_data));
+			constexpr s32 bg_maps_size = static_cast<s32>(sizeof(LcdFrame::bg_maps));
+			constexpr s32 oam_size = static_cast<s32>(sizeof(LcdFrame::oam));
+			constexpr s32 line_registers_size = static_cast<s32>(sizeof(LcdFrame::line_registers));
+			constexpr s32 sgb_size = static_cast<s32>(sizeof(LcdFrame::sgb_attributes) + sizeof(LcdFrame::sgb_enabled));
+
+			switch (section)
+			{
+			case LcdFrameSection::TileData:      return LcdFrameRange{ 0, tile_data_size };
+			case LcdFrameSection::BgMaps:        return LcdFrameRange{ tile_data_size, bg_maps_size };
+			case LcdFrameSection::Oam:           return LcdFrameRange{ tile_data_size + bg_maps_size, oam_size };
+			case LcdFrameSection::LineRegisters: return LcdFrameRange{ tile_data_size + bg_maps_size + oam_size, line_registers_size };
+			case LcdFrameSection::Sgb:           return LcdFrameRange{ tile_data_size + bg_maps_size + oam_size + line_registers_size, sgb_size };
+			default: break;
+			}
+
+			return LcdFrameRange{ 0, 0 };
+		}
+		static_assert(lcd_frame_section(LcdFrameSection::Sgb).offset + lcd_frame_section(LcdFrameSection::Sgb).size == sizeof(LcdFrame), "LcdFrame sections must cover the entire frame");
+
+		// Tracks which bytes of an LcdFrame changed since the frame was last uploaded to the GPU.
+		// The GPU holds on to its copy of the frame, the same way video memory holds on to its data,
+		// so only the bytes that changed need to be uploaded again.
+		// Every section tracks a single range, from the first to the last byte that changed in it.
+		class LcdFrameChanges
+		{
+		public:
+			// Nothing has been uploaded yet, so the entire frame starts out as changed
+			LcdFrameChanges()
+				: m_changes()
+			{
+				mark_all();
+			}
+
+			// Mark bytes of a section as changed, the offset is in bytes from the start of the section
+			void mark(LcdFrameSection section, s32 offset, s32 size)
+			{
+				const LcdFrameRange bounds = lcd_frame_section(section);
+				REX_ASSERT_X(offset >= 0 && size >= 0 && offset + size <= bounds.size, "Marking bytes outside of LcdFrame section {}", static_cast<s32>(section));
+
+				if (size == 0)
+				{
+					return;
+				}
+
+				LcdFrameRange& changes = m_changes[static_cast<s32>(section)];
+				const s32 begin = bounds.offset + offset;
+				const s32 end = begin + size;
+				if (changes.size == 0)
+				{
+					changes = LcdFrameRange{ begin, size };
+					return;
+				}
+
+				const s32 new_begin = rsl::min(changes.offset, begin);
+				const s32 new_end = rsl::max(changes.offset + changes.size, end);
+				changes = LcdFrameRange{ new_begin, new_end - new_begin };
+			}
+			// Mark the entire frame as changed
+			void mark_all()
+			{
+				for (s32 i = 0; i < g_num_lcd_frame_sections; ++i)
+				{
+					m_changes[i] = lcd_frame_section(static_cast<LcdFrameSection>(i));
+				}
+			}
+			// Call once the changes are uploaded
+			void clear()
+			{
+				for (LcdFrameRange& changes : m_changes)
+				{
+					changes = LcdFrameRange{ 0, 0 };
+				}
+			}
+
+			// The bytes of a section that changed, the size is 0 if nothing in the section changed
+			LcdFrameRange changed_range(LcdFrameSection section) const
+			{
+				return m_changes[static_cast<s32>(section)];
+			}
+
+		private:
+			rsl::array<LcdFrameRange, g_num_lcd_frame_sections> m_changes;
+		};
 	}
 }

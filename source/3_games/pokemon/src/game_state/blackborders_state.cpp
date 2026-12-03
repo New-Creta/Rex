@@ -58,10 +58,7 @@ namespace pokemon
 		Hardware& hw = m_ctx.hw;
 
 		// IntroClearScreen
-		for (s32 i = 0; i < g_bg_map_width * constants::g_screen_height_in_tiles; ++i)
-		{
-			*hw.vram(static_cast<u16>(vram::vBGMap1 + i)) = 0;
-		}
+		hw.fill_video_data(vram::vBGMap1, 0, g_bg_map_width * constants::g_screen_height_in_tiles);
 
 		// IntroPlaceBlackTiles
 		auto place_black_tiles = [](u8* dst, s32 count)
@@ -74,11 +71,8 @@ namespace pokemon
 
 		place_black_tiles(hw.coord(0, 0), constants::g_screen_width_in_tiles * 4);
 		place_black_tiles(hw.coord(0, 14), constants::g_screen_width_in_tiles * 4);
-		for (s32 i = 0; i < g_bg_map_width * 4; ++i)
-		{
-			*hw.vram(static_cast<u16>(vram::vBGMap1 + i)) = 1;
-			*hw.vram(static_cast<u16>(vram::vBGMap1 + 14 * g_bg_map_width + i)) = 1;
-		}
+		hw.fill_video_data(vram::vBGMap1, 1, g_bg_map_width * 4);
+		hw.fill_video_data(static_cast<u16>(vram::vBGMap1 + 14 * g_bg_map_width), 1, g_bg_map_width * 4);
 	}
 
 	void BlackBordersState::load_intro_graphics()

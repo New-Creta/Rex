@@ -36,7 +36,7 @@ namespace pokemon
 	void OverworldState::begin()
 	{
 		// The overworld isn't drawn through the emulated LCD yet, but through the scene renderer's tilemap and sprite passes
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(nullptr);
+		rex::gfx::scene_renderer::instance()->set_lcd_frame(nullptr, nullptr);
 
 		// The overworld stays loaded when another state takes over (eg. a battle is drawn on top of it)
 		// The player's input bindings can't be removed either, so the player has to stay alive
@@ -73,7 +73,7 @@ namespace pokemon
 	}
 	void OverworldState::end()
 	{
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(&m_ctx.hw.lcd());
+		rex::gfx::scene_renderer::instance()->set_lcd_frame(&m_ctx.hw.lcd(), &m_ctx.hw.lcd_changes());
 	}
 
 	SaveFile OverworldState::load_startup_savefile() const

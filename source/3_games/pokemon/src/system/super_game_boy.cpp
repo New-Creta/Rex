@@ -148,19 +148,19 @@ namespace pokemon
 					{
 						if (control & attr_blk::g_border)
 						{
-							*m_hw.sgb_attribute(x, y) = border_palette;
+							m_hw.set_sgb_attribute(x, y, border_palette);
 						}
 					}
 					else if (in_rect)
 					{
 						if (control & attr_blk::g_inside)
 						{
-							*m_hw.sgb_attribute(x, y) = data_set.inside_palette;
+							m_hw.set_sgb_attribute(x, y, data_set.inside_palette);
 						}
 					}
 					else if (control & attr_blk::g_outside)
 					{
-						*m_hw.sgb_attribute(x, y) = data_set.outside_palette;
+						m_hw.set_sgb_attribute(x, y, data_set.outside_palette);
 					}
 				}
 			}

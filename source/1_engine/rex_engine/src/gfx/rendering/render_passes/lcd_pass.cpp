@@ -29,6 +29,7 @@ namespace rex
 
 		LcdPass::LcdPass(const LcdPassCreationInfo& creationInfo)
 			: RenderPass(create_desc(creationInfo))
+			, m_uploaded_frame(nullptr)
 			, m_render_target(creationInfo.render_target)
 		{
 			REX_ASSERT_X(m_render_target != nullptr, "No render target provided for render pass");
@@ -39,10 +40,27 @@ namespace rex
 			init_shader_params(render_ctx.get());
 		}
 
-		void LcdPass::render(RenderContext* renderCtx, const LcdFrame& frame)
+		void LcdPass::render(RenderContext* renderCtx, const LcdFrame& frame, LcdFrameChanges& changes)
 		{
-			// The whole frame is ~9.9KB, uploading it every frame is cheaper than tracking what changed
-			renderCtx->update_buffer(m_lcd_gpu.get(), &frame, sizeof(frame));
+			// The GPU's copy holds a different frame, so none of it can be reused
+			if (&frame != m_uploaded_frame)
+			{
+				changes.mark_all();
+				m_uploaded_frame = &frame;
+			}
+
+			// Upload only the bytes that changed, the rest of the GPU's copy is still up to date
+			const u8* frame_bytes = reinterpret_cast<const u8*>(&frame);
+			for (s32 i = 0; i < g_num_lcd_frame_sections; ++i)
+			{
+				const LcdFrameRange range = changes.changed_range(static_cast<LcdFrameSection>(i));
+				if (range.size > 0)
+				{
+					renderCtx->update_buffer(m_lcd_gpu.get(), frame_bytes + range.offset, range.size, range.offset);
+				}
+			}
+			changes.clear();
+
 			renderCtx->transition_buffer(m_lcd_gpu.get(), ResourceState::PixelShaderResource);
 
 			bind_to(renderCtx);

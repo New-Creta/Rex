@@ -72,6 +72,8 @@ namespace pokemon
 	// so code ported from the original reads the same.
 	//
 	// Video memory and OAM live directly in the LcdFrame that gets drawn, so there's only a single copy of them.
+	// Nothing outside of Hardware can write to the LcdFrame directly. Every write goes through Hardware,
+	// which marks the bytes that changed so only those get uploaded to the GPU.
 	//
 	// A frame goes as follows:
 	// 1) vblank():    the same work the original VBlank handler does (copy scroll registers, auto bg map transfer, OAM DMA)
@@ -112,14 +114,14 @@ namespace pokemon
 		// ---------------------------------
 		// Memory access
 		// ---------------------------------
-		// Access video memory at a Game Boy address ($8000-$9FFF)
-		u8* vram(u16 address);
 		// hlcoord: access the tile map at a screen coordinate
 		u8* coord(s32 x, s32 y);
 		// wShadowOAMSpriteXX: access a sprite in the shadow OAM
 		u8* shadow_oam_sprite(s32 spriteIdx);
-		// Copy data into video memory
+		// Copy data into video memory ($8000-$9FFF)
 		void copy_video_data(u16 dst, const u8* src, s32 numBytes);
+		// FillMemory: fill video memory ($8000-$9FFF) with a single value
+		void fill_video_data(u16 dst, u8 value, s32 numBytes);
 
 		// Change rSCX starting at a scanline, the same as waiting for rLY and then writing rSCX.
 		// Only affects the current frame
@@ -130,8 +132,8 @@ namespace pokemon
 		// ---------------------------------
 		// Colour the frame with a Super Game Boy from now on
 		void enable_sgb();
-		// Access the palette of an 8x8 cell of the Super Game Boy's attribute map
-		u8* sgb_attribute(s32 x, s32 y);
+		// Set the palette of an 8x8 cell of the Super Game Boy's attribute map
+		void set_sgb_attribute(s32 x, s32 y, u8 palette);
 
 		// ---------------------------------
 		// Frame
@@ -139,6 +141,8 @@ namespace pokemon
 		void vblank();
 		void end_frame();
 		const rex::gfx::LcdFrame& lcd() const;
+		// The parts of the LcdFrame that changed since the renderer last uploaded it
+		rex::gfx::LcdFrameChanges& lcd_changes();
 
 		// ---------------------------------
 		// Home routines
@@ -166,6 +170,12 @@ namespace pokemon
 	private:
 		void auto_bg_map_transfer();
 
+		// Write a byte of video memory at a Game Boy address ($8000-$9FFF)
+		void write_vram(u16 address, u8 value);
+		// Every write to the LcdFrame goes through here.
+		// Writes data to a section of the LcdFrame and marks the bytes whose value changed, the offset is in bytes from the start of the section
+		void write_lcd(rex::gfx::LcdFrameSection section, s32 offset, const void* data, s32 size);
+
 	private:
 		struct RasterWrite
 		{
@@ -174,6 +184,7 @@ namespace pokemon
 		};
 
 		rex::gfx::LcdFrame m_lcd;
+		rex::gfx::LcdFrameChanges m_lcd_changes;
 		rsl::vector<RasterWrite> m_raster_writes;
 		u8 m_frame_start_scx;
 	};
