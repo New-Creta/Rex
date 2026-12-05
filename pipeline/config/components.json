@@ -72,8 +72,7 @@
         "executable": "Sharpmake.Application",
         "project": "Sharpmake.Application/Sharpmake.Application.csproj",
         "configuration": "Release",
-        "framework": "net472",
-        "output": "tmp/bin/release/net472"
+        "framework": "net472"
       },
       "release_archive": {
         "archive_name": "Sharpmake",

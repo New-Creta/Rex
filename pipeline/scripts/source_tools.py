@@ -145,11 +145,13 @@ def _ninja_release_files(name : str, component : dict):
 # sharpmake
 ###############################################################################
 
-def _sharpmake_output_dir(component : dict):
-  return os.path.normpath(os.path.join(root, component['path'], component['build_from_source']['output']))
+def _sharpmake_output_dir(name : str):
+  # Like ninja, sharpmake's binaries end up in the intermediate directory, outside of its source folder.
+  # Sharpmake's own project files still put their intermediate files (obj) in its "tmp" folder.
+  return os.path.join(source_builds_dir, name)
 
 def _sharpmake_output(name : str, component : dict):
-  return os.path.join(_sharpmake_output_dir(component), component['build_from_source']['executable'] + _exe_extension())
+  return os.path.join(_sharpmake_output_dir(name), component['build_from_source']['executable'] + _exe_extension())
 
 def _build_sharpmake(name : str, component : dict):
   build_settings = component['build_from_source']
@@ -159,7 +161,9 @@ def _build_sharpmake(name : str, component : dict):
     return None
 
   source_dir = os.path.normpath(os.path.join(root, component['path']))
-  cmd = [dotnet, 'build', build_settings['project'], '-nologo', '-verbosity:minimal', '-c', build_settings['configuration'], '-f', build_settings['framework']]
+  output_dir = _sharpmake_output_dir(name)
+  # -o overrides the output path in sharpmake's project files, for every project that's built.
+  cmd = [dotnet, 'build', build_settings['project'], '-nologo', '-verbosity:minimal', '-c', build_settings['configuration'], '-f', build_settings['framework'], '-o', output_dir]
   result = _run(cmd, cwd=source_dir, env=_build_env())
 
   output = _sharpmake_output(name, component)
@@ -170,7 +174,7 @@ def _build_sharpmake(name : str, component : dict):
   return output
 
 def _sharpmake_release_files(name : str, component : dict):
-  output_dir = _sharpmake_output_dir(component)
+  output_dir = _sharpmake_output_dir(name)
   files = []
   for dirpath, dirnames, filenames in os.walk(output_dir):
     for filename in filenames:
