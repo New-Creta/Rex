@@ -23,13 +23,13 @@ Next you need to configure the sharpmake project. You do this like you'd configu
 - The `ProjectType` needs to be specified in the constructor. Because we're generating a unit test, specify `ProjectType = ProjectGen.TestProjectType.UnitTest;`.
 - We need to add a dependency to `RexUnitTest` project. Override the `SetupLibDependencies` func and add a public dependency to `RexUnitTest`.
 
-[`Unit Test Sharpmake Example`](../../../_build/sharpmake/templates/rex_unit_test_template.sharpmake.cs)
+[`Unit Test Sharpmake Example`](../../../pipeline/sharpmake/templates/rex_unit_test_template.sharpmake.cs)
 
 Lastly, make sure you add it to the solution in `sln.cs` by using `conf.AddProject<RexEngineUnitTests>(target);`
 That's all you need to setup a unit test project, all that's left is to add your first source file with a unit test.
 For every source file that needs to reference catch2, add an include to `rex_unit_test/rex_catch2.h`
 
-[`Unit Test Example`](../../../_build/sharpmake/templates/rex_unit_test_template.cpp)
+[`Unit Test Example`](../../../pipeline/sharpmake/templates/rex_unit_test_template.cpp)
 
 #### Commandline Project Generation
 
@@ -58,12 +58,12 @@ Next you need to configure the sharpmake project. You do this like you'd configu
 
 An example of such a file could look like this
 
-[`Auto Test Sharpmake Example`](../../../_build/sharpmake/templates/rex_auto_test_template.sharpmake.cs)
+[`Auto Test Sharpmake Example`](../../../pipeline/sharpmake/templates/rex_auto_test_template.sharpmake.cs)
 
 Next you need to create a source file which will act as the entry point of the auto tests, let's call this file `regina_auto_tests.cpp`
 Fill the file with the following code
 
-[`Auto Test Entrypoint Example`](../../../_build/sharpmake/templates/rex_auto_test_entry_template.cpp)
+[`Auto Test Entrypoint Example`](../../../pipeline/sharpmake/templates/rex_auto_test_entry_template.cpp)
 
 This will add the boilerplate code that's needed to start the auto tests.
 We added a boot auto test example here, let's dig in to how you'd implement that.
@@ -73,7 +73,7 @@ Create a file called `regina_boot_test.cpp`
 We need to fill it in with the same boiler plate as a regular app that uses the rex engine.
 We define an `initialize`, `update`, and `shutdown` function, which we pass over to the engine
 
-[`Auto Test Example`](../../../_build/sharpmake/templates/rex_auto_test_template.cpp)
+[`Auto Test Example`](../../../pipeline/sharpmake/templates/rex_auto_test_template.cpp)
 
 That's all there is to it, once you have this code, you can run it and the editor boot will now be tested.
 If any crashes occur this will be reported by the testing pipeline
@@ -106,12 +106,12 @@ Next you need to configure the sharpmake project. You do this like you'd configu
 
 An example of such a file could look like this
 
-[`Fuzzy Test Sharpmake Example`](../../../_build/sharpmake/templates/rex_fuzzy_test_template.sharpmake.cs)
+[`Fuzzy Test Sharpmake Example`](../../../pipeline/sharpmake/templates/rex_fuzzy_test_template.sharpmake.cs)
 
 Next you need to create a source file which will act as the entry point of the fuzzy tests, let's call this file `rex_engine_fuzzy_tests.cpp`
 Fill the file with the following code
 
-[`Fuzzy Test Example`](../../../_build/sharpmake/templates/rex_fuzzy_test_template.cpp)
+[`Fuzzy Test Example`](../../../pipeline/sharpmake/templates/rex_fuzzy_test_template.cpp)
 
 And that's it. You can run any fuzzy tests in the entry, divide it up into different function calls, etc..
 The goal is that you call as many systems as possible, you don't know the input you're giving them, the goal is just that they don't crash.

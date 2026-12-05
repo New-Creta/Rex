@@ -1,0 +1,1 @@
+- Allow excluding commandline arguments in release build

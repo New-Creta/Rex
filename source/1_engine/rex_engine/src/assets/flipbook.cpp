@@ -8,9 +8,9 @@ namespace rex
 		, m_ticks_between_interrupt(ticksBetweenInterrupt)
 	{}
 
-	bool FlipbookAnimation::has_finished_animation(s32 spriteIdx, s32 frameIdx) const
+	bool FlipbookAnimation::has_finished_animation(s32 spriteIdx, s32 numTicks) const
 	{
-		return frameIdx >= m_frames[spriteIdx].num_frames;
+		return numTicks >= m_frames[spriteIdx].num_ticks;
 	}
 	s32 FlipbookAnimation::next_frame_idx(s32 currentFrameIdx) const
 	{

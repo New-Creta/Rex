@@ -1,0 +1,100 @@
+{
+  "_comment": [
+    "Components are projects whose source lives inside the Rex repository but that are also released as standalone repositories.",
+    "While developing Rex, every component is used straight from source (see pipeline/scripts/source_tools.py and _rex.py).",
+    "Use 'py _rex.py export <component>' to produce a commit for its standalone repository",
+    "and 'py _rex.py import <component>' to pull changes made in the standalone repository back into Rex.",
+    "Every component is released with the version stored in rex.version.",
+    "When a standalone component depends on another component, it uses the released version of it, never its source."
+  ],
+
+  "build_system": {
+    "_comment": [
+      "Shared Rex build pipeline files that are exported together with components that set 'uses_build_system'.",
+      "Files that exist inside the component itself (eg. its own pipeline/sharpmake/src/sln.cs) take precedence over these."
+    ],
+    "files": [
+      "_rex.py",
+      "pipeline/config/settings.json",
+      "pipeline/config/required_libs.json",
+      "pipeline/config/required_tools.json",
+      "pipeline/config/win/**",
+      "pipeline/scripts/**",
+      "pipeline/sharpmake/**"
+    ],
+    "exclude": [
+      "pipeline/scripts/components.py",
+      "pipeline/sharpmake/src/sln.cs"
+    ]
+  },
+
+  "components": {
+    "rexpy": {
+      "path": "pipeline/toolchain/rexpy",
+      "remote": "https://github.com/RisingLiberty/RexPy.git",
+      "branch": "main",
+      "version_stamps": [
+        { "file": "pyproject.toml", "regex": "(?m)^version = \"[^\"]*\"", "replace": "version = \"{version}\"" }
+      ]
+    },
+
+    "ninja": {
+      "path": "pipeline/toolchain/ninja",
+      "remote": "https://github.com/RisingLiberty/ninja.git",
+      "branch": "master",
+      "build_from_source": {
+        "kind": "ninja",
+        "config_name": "ninja_path",
+        "executable": "ninja"
+      },
+      "release_archive": {
+        "archive_name": "Ninja",
+        "num_zip_files": 1
+      },
+      "deployed_tool": {
+        "stem": "ninja",
+        "path": "Ninja",
+        "config_name": "ninja_path",
+        "archive_name": "Ninja",
+        "num_zip_files": 1,
+        "version": "ninja-v{version}",
+        "url": "https://github.com/RisingLiberty/ninja/releases/download/v{version}/{archive_name}.zip.{index:03d}"
+      }
+    },
+
+    "sharpmake": {
+      "path": "pipeline/toolchain/sharpmake",
+      "remote": "https://github.com/RisingLiberty/Sharpmake.git",
+      "branch": "rex_dev",
+      "build_from_source": {
+        "kind": "sharpmake",
+        "config_name": "sharpmake_path",
+        "executable": "Sharpmake.Application",
+        "project": "Sharpmake.Application/Sharpmake.Application.csproj",
+        "configuration": "Release",
+        "framework": "net472"
+      },
+      "release_archive": {
+        "archive_name": "Sharpmake",
+        "num_zip_files": 1
+      },
+      "deployed_tool": {
+        "stem": "sharpmake.application",
+        "path": "Sharpmake",
+        "config_name": "sharpmake_path",
+        "archive_name": "Sharpmake",
+        "num_zip_files": 1,
+        "version": "sharpmake-v{version}",
+        "url": "https://github.com/RisingLiberty/Sharpmake/releases/download/v{version}/{archive_name}.zip.{index:03d}"
+      }
+    },
+
+    "rex_std": {
+      "path": "source/1_engine/rex_std",
+      "remote": "https://github.com/RisingLiberty/RexStl.git",
+      "branch": "main",
+      "uses_build_system": true,
+      "dependencies": ["rexpy", "ninja", "sharpmake"]
+    }
+  }
+}

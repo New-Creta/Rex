@@ -1,0 +1,8 @@
+[
+  { "_comment": "Conversion options for graphics that aren't plain row-major 2bpp. These mirror the per-file rules in pokered's Makefile." },
+
+  { "path": "Pokemon/gfx/intro/gengar.png",         "column_major": true, "remove_duplicates": true, "preserve": [ 25, 118 ] },
+  { "path": "Pokemon/gfx/intro/red_nidorino_1.png", "column_major": true },
+  { "path": "Pokemon/gfx/intro/red_nidorino_2.png", "column_major": true },
+  { "path": "Pokemon/gfx/intro/red_nidorino_3.png", "column_major": true }
+]

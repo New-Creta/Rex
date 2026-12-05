@@ -1,0 +1,18 @@
+[
+  { "name": "a_down",      "key": "X",          "type": "Down" },
+  { "name": "a_up",        "key": "X",          "type": "Up" },
+  { "name": "b_down",      "key": "Z",          "type": "Down" },
+  { "name": "b_up",        "key": "Z",          "type": "Up" },
+  { "name": "select_down", "key": "BackSpace",  "type": "Down" },
+  { "name": "select_up",   "key": "BackSpace",  "type": "Up" },
+  { "name": "start_down",  "key": "Return",     "type": "Down" },
+  { "name": "start_up",    "key": "Return",     "type": "Up" },
+  { "name": "right_down",  "key": "RightArrow", "type": "Down" },
+  { "name": "right_up",    "key": "RightArrow", "type": "Up" },
+  { "name": "left_down",   "key": "LeftArrow",  "type": "Down" },
+  { "name": "left_up",     "key": "LeftArrow",  "type": "Up" },
+  { "name": "up_down",     "key": "UpArrow",    "type": "Down" },
+  { "name": "up_up",       "key": "UpArrow",    "type": "Up" },
+  { "name": "down_down",   "key": "DownArrow",  "type": "Down" },
+  { "name": "down_up",     "key": "DownArrow",  "type": "Up" }
+]
