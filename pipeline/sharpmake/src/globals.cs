@@ -77,7 +77,7 @@ public class Globals
       return Path.Combine(source_root, "1_engine");
     }
   }
-  // rex_std is a component of rex (see pipeline/config/components.json)
+  // rex_std is part of rex and also released as a standalone repository (see pipeline/config/export.json)
   // It's first party code, but it's also a standalone repository, so it's treated like a thirdparty project in some places
   static public string RexStdRoot
   {

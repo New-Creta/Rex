@@ -84,7 +84,7 @@ Some code lives in the Rex repository but is also released as its own repository
 | [sharpmake](toolchain/sharpmake.md) | `pipeline/toolchain/sharpmake` | [Sharpmake](https://github.com/RisingLiberty/Sharpmake) |
 | [rex_std](rex_std.md) | `source/1_engine/rex_std` | [RexStl](https://github.com/RisingLiberty/RexStl) |
 
-They're described in [`components.json`](../../pipeline/config/components.json). `py _rex.py components` lists them.
+They're described in [`export.json`](../../pipeline/config/export.json). `py _rex.py export -list` lists them.
 
 While developing Rex, all of them are used from source. Standalone repositories that depend on each other (eg. RexStl uses the toolchain) use released versions instead, never the source.
 
@@ -98,7 +98,7 @@ Only files tracked by git are exported. By default the export refuses to run whe
 - `-tag` tags the commit with `v<version>`.
 - `-push` pushes the commit (and tag). Without it, nothing leaves your machine, so you can review the export first.
 - `-version <version>` overrides the version from `rex.version`.
-- `-remote <url or path>` exports to a different repository than the one in `components.json`.
+- `-remote <url or path>` exports to a different repository than the one in `export.json`.
 
 Some of them get extra treatment on export, this is described on their own page: [RexPy](toolchain/rexpy.md#export), [Ninja](toolchain/ninja.md#export), [Sharpmake](toolchain/sharpmake.md#export) and the [Rex Standard Library](rex_std.md#standalone-repository).
 
@@ -110,10 +110,7 @@ py _rex.py export all -tag
 # publish rexpy to PyPI from .rex/export/rexpy
 ```
 
-### Importing
-Changes made in a standalone repository (eg. merging upstream ninja or sharpmake changes into the forks) are brought back into Rex with `py _rex.py import <name>`.
-It copies the content of the standalone repository's branch into Rex and stages the changes. Use `-source <url or path>` to import from somewhere else, eg. a local clone, and `-ref <ref>` to import a specific branch, tag or commit.
-Files that are added by the export (the shared build pipeline and the generated files) are not imported.
+Exporting only goes one way, from Rex to the standalone repository. An export replaces the content of the standalone repository, so a change made directly in it (eg. merging upstream ninja or sharpmake changes into the fork) is undone by the next export. Make those changes in Rex instead.
 
 ## Generation
 Rex Engine uses a custom [Sharpmake](https://github.com/RisingLiberty/Sharpmake) for its generation. 

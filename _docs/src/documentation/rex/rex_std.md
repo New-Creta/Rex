@@ -18,10 +18,9 @@ Its projects derive from `BasicCPPProject` directly. Rex's sharpmake scripts han
 - They're skipped by Rex's static analysis (`pipeline/scripts/static_analysis`).
 
 ## Standalone repository
-rex_std is released as its own repository, so projects outside of Rex can use it. Moving code between Rex and that repository is done with `py _rex.py export rex_std` and `py _rex.py import rex_std`, see [Standalone repositories](rex_pipeline.md#standalone-repositories).
+rex_std is released as its own repository, so projects outside of Rex can use it. It's updated with `py _rex.py export rex_std`, see [Standalone repositories](rex_pipeline.md#standalone-repositories).
 
 The standalone repository uses the same [build pipeline](rex_pipeline.md) as Rex, but Rex doesn't keep a second copy of it:
 - On export, Rex's pipeline is added to it: `_rex.py`, `pipeline/scripts` and `pipeline/sharpmake`.
 - Files that are specific to rex_std (eg. its solution `pipeline/sharpmake/src/sln.cs` and its `required_externals.json`) are kept in `source/1_engine/rex_std/pipeline`. They take precedence over Rex's files.
 - The [toolchain](toolchain/toolchain.md) is not exported as source code. The export writes `pipeline/config/dependencies.json` with the RexPy version to install, and adds Ninja and Sharpmake to its `required_tools.json`, pointing to their released archives.
-- On import, the files that were added by the export are skipped, so only rex_std itself is brought back into Rex.

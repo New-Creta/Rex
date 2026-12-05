@@ -1,5 +1,5 @@
 # This script builds the tools that Rex keeps in source form (eg. ninja and sharpmake).
-# Which tools these are is described by the "build_from_source" entries in pipeline/config/components.json.
+# Which tools these are is described by the "build_from_source" entries in pipeline/config/export.json.
 # The setup script calls this after the compilers and libraries are installed,
 # as building some of these tools (eg. ninja) requires a C++ compiler.
 #
@@ -7,7 +7,7 @@
 # the same cache that is used for tools that are downloaded, so the rest of the pipeline
 # doesn't need to know if a tool was downloaded or built from source.
 #
-# Projects exported from Rex (eg. rex_std) don't have components.json,
+# Projects exported from Rex (eg. rex_std) don't have export.json,
 # their tools are downloaded like any other tool. In that case this script doesn't do anything.
 
 import os
@@ -30,7 +30,7 @@ libs_install_dir = os.path.join(intermediate_dir, settings['libs_folder'])
 tool_paths_filepath = os.path.join(tools_install_dir, 'tool_paths.json')
 lib_paths_filepath = os.path.join(libs_install_dir, 'lib_paths.json')
 source_builds_dir = os.path.join(tools_install_dir, 'from_source')
-components_filepath = os.path.join(root, 'pipeline', 'config', 'components.json')
+export_config_filepath = os.path.join(root, 'pipeline', 'config', 'export.json')
 
 def _exe_extension():
   return '.exe' if regis.util.is_windows() else ''
@@ -42,16 +42,16 @@ def _load_json(path : str):
     return json.load(f)
 
 def source_tools():
-  """Return the components that need to be built from source, keyed by name."""
-  config = _load_json(components_filepath)
+  """Return the tools that need to be built from source, keyed by name."""
+  config = _load_json(export_config_filepath)
   tools = {}
-  for name, component in config.get('components', {}).items():
-    if 'build_from_source' not in component:
+  for name, project in config.get('projects', {}).items():
+    if 'build_from_source' not in project:
       continue
-    if not os.path.isdir(os.path.normpath(os.path.join(root, component['path']))):
-      regis.diagnostics.log_warn(f'{name} should be built from source, but its source is not found at "{component["path"]}"')
+    if not os.path.isdir(os.path.normpath(os.path.join(root, project['path']))):
+      regis.diagnostics.log_warn(f'{name} should be built from source, but its source is not found at "{project["path"]}"')
       continue
-    tools[name] = component
+    tools[name] = project
   return tools
 
 def _build_env():
@@ -95,8 +95,8 @@ def _run(cmd : list[str], cwd : str, env : dict):
 def _ninja_build_dir(name : str):
   return os.path.join(source_builds_dir, name)
 
-def _ninja_output(name : str, component : dict):
-  return os.path.join(_ninja_build_dir(name), component['build_from_source']['executable'] + _exe_extension())
+def _ninja_output(name : str, project : dict):
+  return os.path.join(_ninja_build_dir(name), project['build_from_source']['executable'] + _exe_extension())
 
 def _ninja_configured_source_dir(build_dir : str):
   """The source directory the build directory was configured for, as written in its build.ninja by configure.py"""
@@ -109,8 +109,8 @@ def _ninja_configured_source_dir(build_dir : str):
         return line[len('root = '):].strip()
   return None
 
-def _build_ninja(name : str, component : dict):
-  source_dir = os.path.normpath(os.path.join(root, component['path']))
+def _build_ninja(name : str, project : dict):
+  source_dir = os.path.normpath(os.path.join(root, project['path']))
   build_dir = _ninja_build_dir(name)
   os.makedirs(build_dir, exist_ok=True)
 
@@ -118,7 +118,7 @@ def _build_ninja(name : str, component : dict):
   if env is None:
     return None
 
-  output = _ninja_output(name, component)
+  output = _ninja_output(name, project)
   bootstrap_exe = os.path.join(build_dir, f'ninja.bootstrap{_exe_extension()}')
   # The build directory is shared between branches, if the source moved (eg. a branch with a different layout), configure again.
   configured_source_dir = _ninja_configured_source_dir(build_dir)
@@ -137,8 +137,8 @@ def _build_ninja(name : str, component : dict):
 
   return output
 
-def _ninja_release_files(name : str, component : dict):
-  output = _ninja_output(name, component)
+def _ninja_release_files(name : str, project : dict):
+  output = _ninja_output(name, project)
   return os.path.dirname(output), [os.path.basename(output)]
 
 ###############################################################################
@@ -150,30 +150,30 @@ def _sharpmake_output_dir(name : str):
   # Sharpmake's own project files still put their intermediate files (obj) in its "tmp" folder.
   return os.path.join(source_builds_dir, name)
 
-def _sharpmake_output(name : str, component : dict):
-  return os.path.join(_sharpmake_output_dir(name), component['build_from_source']['executable'] + _exe_extension())
+def _sharpmake_output(name : str, project : dict):
+  return os.path.join(_sharpmake_output_dir(name), project['build_from_source']['executable'] + _exe_extension())
 
-def _build_sharpmake(name : str, component : dict):
-  build_settings = component['build_from_source']
+def _build_sharpmake(name : str, project : dict):
+  build_settings = project['build_from_source']
   dotnet = shutil.which('dotnet')
   if not dotnet:
     regis.diagnostics.log_err(f'"dotnet" not found. The .NET SDK is required to build {name} from source. Please install it from https://dotnet.microsoft.com/download')
     return None
 
-  source_dir = os.path.normpath(os.path.join(root, component['path']))
+  source_dir = os.path.normpath(os.path.join(root, project['path']))
   output_dir = _sharpmake_output_dir(name)
   # -o overrides the output path in sharpmake's project files, for every project that's built.
   cmd = [dotnet, 'build', build_settings['project'], '-nologo', '-verbosity:minimal', '-c', build_settings['configuration'], '-f', build_settings['framework'], '-o', output_dir]
   result = _run(cmd, cwd=source_dir, env=_build_env())
 
-  output = _sharpmake_output(name, component)
+  output = _sharpmake_output(name, project)
   if result != 0 or not os.path.isfile(output):
     regis.diagnostics.log_err(f'failed to build {name} from source')
     return None
 
   return output
 
-def _sharpmake_release_files(name : str, component : dict):
+def _sharpmake_release_files(name : str, project : dict):
   output_dir = _sharpmake_output_dir(name)
   files = []
   for dirpath, dirnames, filenames in os.walk(output_dir):
@@ -191,8 +191,8 @@ _builders = {
   'sharpmake': (_build_sharpmake, _sharpmake_release_files, _sharpmake_output),
 }
 
-def _builder(component : dict):
-  kind = component['build_from_source']['kind']
+def _builder(project : dict):
+  kind = project['build_from_source']['kind']
   if kind not in _builders:
     raise ValueError(f'unknown kind of tool to build from source: "{kind}"')
   return _builders[kind]
@@ -204,19 +204,19 @@ def build(name : str):
     regis.diagnostics.log_err(f'"{name}" is not a tool that is built from source')
     return None
 
-  component = tools[name]
+  project = tools[name]
   with regis.task_raii_printing.TaskRaiiPrint(f'building {name} from source'):
-    build_func, _, _ = _builder(component)
-    return build_func(name, component)
+    build_func, _, _ = _builder(project)
+    return build_func(name, project)
 
 def release_files(name : str):
   """Build a tool from source and return the files that make up a release of it, as (root dir, [files relative to root dir])"""
   if build(name) is None:
     return None, []
 
-  component = source_tools()[name]
-  _, release_files_func, _ = _builder(component)
-  return release_files_func(name, component)
+  project = source_tools()[name]
+  _, release_files_func, _ = _builder(project)
+  return release_files_func(name, project)
 
 def install():
   """Build all the tools from source and cache their paths. Returns True on success."""
@@ -227,14 +227,14 @@ def install():
   with regis.task_raii_printing.TaskRaiiPrint('building tools from source'):
     tool_paths = _load_json(tool_paths_filepath)
     success = True
-    for name, component in tools.items():
+    for name, project in tools.items():
       path = build(name)
       if path is None:
         success = False
         continue
 
       regis.diagnostics.log_info(f'{name} built from source: {path}')
-      tool_paths[component['build_from_source']['config_name']] = path
+      tool_paths[project['build_from_source']['config_name']] = path
 
     os.makedirs(os.path.dirname(tool_paths_filepath), exist_ok=True)
     regis.rex_json.save_file(tool_paths_filepath, tool_paths)
@@ -245,11 +245,11 @@ def query():
   tools = source_tools()
   tool_paths = _load_json(tool_paths_filepath)
   res = True
-  for name, component in tools.items():
-    config_name = component['build_from_source']['config_name']
+  for name, project in tools.items():
+    config_name = project['build_from_source']['config_name']
     path = tool_paths.get(config_name, '')
-    _, _, output_func = _builder(component)
-    expected_path = output_func(name, component)
+    _, _, output_func = _builder(project)
+    expected_path = output_func(name, project)
     built_from_source = path != '' and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(expected_path))
     if built_from_source and os.path.isfile(path):
       regis.diagnostics.log_no_color(f'{name} built from source at {path}')

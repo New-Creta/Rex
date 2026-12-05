@@ -30,13 +30,13 @@ py pipeline/scripts/source_tools.py ninja sharpmake
 The paths of the built executables are written to the tool paths cache (`.rex/tools/tool_paths.json`), the same cache that's used for downloaded tools. The rest of the pipeline doesn't know or care whether a tool was downloaded or built from source.
 `py _rex.py validate` checks that the tools are built and that the cache points to them.
 
-The tools are described in `pipeline/config/components.json`. Tools with a `build_from_source` entry are built by `source_tools.py`.
+The tools are described in `pipeline/config/export.json`, together with the other projects that are released as standalone repositories. Tools with a `build_from_source` entry are built by `source_tools.py`.
 
 ## Standalone repositories
 Each tool is also released as its own repository, so projects outside of Rex can use it.
 Those projects never use the source code of the toolchain. They depend on released versions instead: RexPy is installed from PyPI, Ninja and Sharpmake are downloaded from their GitHub releases.
 
-Moving code between Rex and the standalone repositories is done with `py _rex.py export` and `py _rex.py import`, see [Standalone repositories](../rex_pipeline.md#standalone-repositories).
+The standalone repositories are updated with `py _rex.py export`, see [Standalone repositories](../rex_pipeline.md#standalone-repositories).
 Each tool's page describes what's specific about its export.
 
 All tools are released with the same version as Rex, which is stored in `rex.version`.

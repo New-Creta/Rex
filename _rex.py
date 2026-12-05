@@ -39,7 +39,7 @@ unit_test_script_path = os.path.join(scripts_path, 'unit_test.py')
 auto_test_script_path = os.path.join(scripts_path, 'auto_test.py')
 fuzzy_test_script_path = os.path.join(scripts_path, 'fuzzy_test.py')
 code_analysis_script_path = os.path.join(scripts_path, 'code_analysis.py')
-components_script_path = os.path.join(scripts_path, 'components.py')
+export_script_path = os.path.join(scripts_path, 'export.py')
 
 local_rexpy_path = os.path.join(root, 'pipeline', 'toolchain', 'rexpy')
 dependencies_path = os.path.join(root, 'pipeline', 'config', 'dependencies.json')
@@ -198,9 +198,9 @@ def _exec_code_analysis(argsToPassOn : str):
   """Execute the internal code analysis script"""
   return _run_script(code_analysis_script_path, argsToPassOn)
 
-def _exec_components(action : str, argsToPassOn : list[str]):
-  """Execute the internal components script"""
-  return _run_script(components_script_path, [action] + argsToPassOn)
+def _exec_export(argsToPassOn : str):
+  """Execute the internal export script"""
+  return _run_script(export_script_path, argsToPassOn)
 
 def main():
   # look into sub parsers
@@ -210,8 +210,8 @@ def main():
 
   command_subparser.add_parser('setup', help='Perform the setup of the rex engine', add_help=False)
 
-  # Components only exist in the rex repository itself, not in projects exported from it.
-  has_components = os.path.isfile(components_script_path)
+  # Exporting only exists in the rex repository itself, not in projects exported from it.
+  can_export = os.path.isfile(export_script_path)
 
   if not rexpy_installed:
     print("Warning: rexpy not installed. Only setup is possible.")
@@ -224,11 +224,8 @@ def main():
     command_subparser.add_parser("auto-test", help="Run auto tests on the engine and projects.", add_help=False)
     command_subparser.add_parser("fuzzy-test", help="Run fuzzy tests on the engine and projects.", add_help=False)
     command_subparser.add_parser("code-analysis", help="Run code analysis on the engine and projects.", add_help=False)
-    if has_components:
-      command_subparser.add_parser("components", help="List the components of rex that are also released standalone (rexpy, sharpmake, ninja, rex_std).", add_help=False)
-      command_subparser.add_parser("export", help="Export a component to its standalone repository.", add_help=False)
-      command_subparser.add_parser("import", help="Import a component from its standalone repository.", add_help=False)
-
+    if can_export:
+      command_subparser.add_parser("export", help="Export a project that's also released standalone (rexpy, sharpmake, ninja, rex_std) to its standalone repository. Use -list to list them.", add_help=False)
   args, unknown_args = parser.parse_known_args()
 
   # If only 1 argument is provided (the path to the module)
@@ -272,15 +269,9 @@ def main():
     if args.command == 'code-analysis':
       res = _exec_code_analysis(unknown_args)
 
-    if has_components:
-      if args.command == 'components':
-        res = _exec_components('list', unknown_args)
-
+    if can_export:
       if args.command == 'export':
-        res = _exec_components('export', unknown_args)
-
-      if args.command == 'import':
-        res = _exec_components('import', unknown_args)
+        res = _exec_export(unknown_args)
 
   sys.exit(res)
 
