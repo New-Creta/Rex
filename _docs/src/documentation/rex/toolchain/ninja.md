@@ -10,7 +10,7 @@ Ninja files are used instead of IDE specific project files, as they work the sam
 | Built in | `.rex/tools/from_source/ninja` |
 
 ## Building
-Ninja is built at the end of the setup, as it needs the C++ compiler that the setup installs.
+Ninja is automatically built at the end of the setup, as it needs the C++ compiler that the setup installs.
 To build it on its own:
 ```sh
 py pipeline/scripts/source_tools.py ninja
@@ -28,3 +28,37 @@ The build folder remembers where the source code was when it was configured. Whe
 ## Export
 On export, ninja is built from source and zipped in the format regis expects when it downloads a tool: `.rex/export/artifacts/v<version>/Ninja.zip.001`.
 Attach this file to the GitHub release of that version, projects outside of Rex download ninja from there.
+
+Exporting ninja with the version in `rex.version`:
+```sh
+py _rex.py export ninja -tag
+```
+
+This doesn't push anything yet, so you can review the result first:
+1. The commit (and the `v<version>` tag) is created in the clone of the standalone repository, `.rex/export/ninja`.
+2. The release archive is created in `.rex/export/artifacts/v<version>/Ninja.zip.001`.
+
+Once you're happy with it, push the commit and the tag (the export prints this command for you):
+```sh
+git -C .rex/export/ninja push origin master v<version>
+```
+Then create the GitHub release for the `v<version>` tag and attach `Ninja.zip.001` to it.
+
+To skip the review and push right away, export with `-push`:
+```sh
+py _rex.py export ninja -tag -push
+```
+Don't run the export a second time to push a reviewed export: the tag already exists, so `-tag` fails.
+
+Other options:
+```sh
+# export a specific version instead of the one in rex.version
+py _rex.py export ninja -version 1.0.0 -tag
+
+# export to a different repository, eg. a local clone or another fork, to try out an export
+py _rex.py export ninja -remote D:/path/to/ninja
+
+# export even if ninja has uncommitted changes in Rex
+py _rex.py export ninja -allow-dirty
+```
+See [Standalone repositories](../rex_pipeline.md#standalone-repositories) for more on exporting.
