@@ -1,0 +1,27 @@
+#!/usr/bin/env python                                                                    
+
+# Prefer the rexpy sources that are part of this repository (pipeline/toolchain/rexpy) over an installed version.
+# Git runs hooks from the root of the working tree.
+import os as _os, sys as _sys
+if _os.path.isdir(_os.path.join(_os.getcwd(), 'pipeline', 'toolchain', 'rexpy', 'regis')):
+  _sys.path.insert(0, _os.path.join(_os.getcwd(), 'pipeline', 'toolchain', 'rexpy'))
+
+import os
+import subprocess
+import regis.run_clang_tools
+import regis.util
+import regis.git
+import regis.test
+import regis.diagnostics
+import regis.rex_json
+
+def main():
+  regis.diagnostics.log_info(f"running pre-commit hook")
+
+  files = regis.git.get_staged_files()
+
+  regis.git.cache_commit_changes(regis.git.get_local_branchname(), files)
+  exit(0)
+
+if __name__ == "__main__":
+  main()

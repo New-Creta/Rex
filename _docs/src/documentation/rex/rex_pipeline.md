@@ -20,40 +20,47 @@ If at any point you think there's something wrong with your setup, run the valid
 ### Root script
 To setup Rex Engine after an initial clone from [github](https://github.com/New-Creta/Rex) run [`_rex.py setup`](../../../_rex_.py)
 
-This setup script will install `rexpy` aka `regis` on your machine, after which it'll call the actual setup script located in [`_build/scripts/setup.py`](../../../build/scripts/setup.py) which will continue setting up your machine for rex engine development.
+The source code of `rexpy` aka `regis` is part of the repository (`pipeline/toolchain/rexpy`). `_rex.py` uses that source code directly, it's never installed from PyPI. The setup only installs the python packages regis depends on. All scripts launched by `_rex.py`, the git hooks and the post build script import regis from `pipeline/toolchain/rexpy`.
+After this, it'll call the actual setup script located in [`pipeline/scripts/setup.py`](../../../build/scripts/setup.py) which will continue setting up your machine for rex engine development.
+
+Projects exported from Rex (eg. rex standard library, see [Components](#components)) don't have the source of rexpy. Their `_rex.py` installs the released version of rexpy that's written in their `pipeline/config/dependencies.json` instead.
 
 ### Setup script
 
 This is the actual setup script that goes through the full setup pipeline
 [`setup.py`](../../../_builds/scripts/setup.py) will read some configuration files, looking for dependencies needed for by Rex Engine based on your platform (only Windows is support at time of writing)
-These dependencies are found in the various config json files located in `_build/config`.
+These dependencies are found in the various config json files located in `pipeline/config`.
 
 All installations will add a version file to the dependency that's installed to cache which one you downloaded. This is to avoid redownloading already installed dependencies, which allows us to use an incremental setup.
 
 there are 4 json files located in this folder
-### [**settings.json**](../../../_build/config/settings.json)
+### [**settings.json**](../../../pipeline/config/settings.json)
 This is data file containing settings for various stages in the build pipeline and is not just used by the setup process. it holds information how the intermediate folder is called, build folder, source folder, ...
 
 This is done so that we don't hardcode these paths in various different tools. By keeping them in this file and using a well known format (json format) it's very easy to access this data, in any tool (using any language).
 
-### [**required_libs.json**](../../../_build/config/required_libs.json)
+### [**required_libs.json**](../../../pipeline/config/required_libs.json)
 This is a data file containing information which libraries are required to develop rex on your platform. eg
 
 If these dependencies aren't found, it'll download these over the network and cache their install paths. (eg. Windows -> Windows SDK).
 
-### [**required_tools.json**](../../../_build/config/required_tools.json)
-Similar to [`required_libs.json`](../../../_build/config/required_libs.json) this file contains information which tools are required to develop rex on your platform.
+### [**required_tools.json**](../../../pipeline/config/required_tools.json)
+Similar to [`required_libs.json`](../../../pipeline/config/required_libs.json) this file contains information which tools are required to develop rex on your platform.
 
 Some examples for these tools are:
 - compiler
 - linker
-- ninja
-- sharpmake
+- clang-tidy
 - ...
+
+Ninja and Sharpmake are not in this list, as Rex builds them from source (`pipeline/toolchain/ninja` and `pipeline/toolchain/sharpmake`).
+This happens at the end of the setup, as ninja needs the compiler that's installed by the setup. Sharpmake needs the [.NET SDK](https://dotnet.microsoft.com/download).
+This is done by [`source_tools.py`](../../../pipeline/scripts/source_tools.py) and can also be run on its own: `py pipeline/scripts/source_tools.py [ninja] [sharpmake]`.
+Ninja is built in `.rex/tools/from_source/ninja`, sharpmake is built in `pipeline/toolchain/sharpmake/tmp`.
 
 More on these tools later.
 
-### [**required_externals.json**](../../../_build/config/required_externals.json)
+### [**required_externals.json**](../../../pipeline/config/required_externals.json)
 For those familiar with Git, this file acts as a description file for the submodules of Rex. 
 
 The reason why they're not stored in a submodule file using Git functionality to clone these dependencies is because it's much faster to store these dependencies in a repository somewhere and manually track which version is needed by your branch.
@@ -68,6 +75,52 @@ py _rex.py setup
 # Same as initial setup but will clean intermediates first
 py _rex.py setup -clean
 ```
+
+## Components
+Some projects live inside the Rex repository but are also released as standalone repositories. These are called components and are described in [`components.json`](../../../pipeline/config/components.json).
+
+| Component | Path in Rex | Standalone repository |
+|---|---|---|
+| rexpy | `pipeline/toolchain/rexpy` | [RexPy](https://github.com/RisingLiberty/RexPy) |
+| ninja | `pipeline/toolchain/ninja` | [ninja](https://github.com/RisingLiberty/ninja) |
+| sharpmake | `pipeline/toolchain/sharpmake` | [Sharpmake](https://github.com/RisingLiberty/Sharpmake) |
+| rex_std | `source/1_engine/rex_std` | [RexStl](https://github.com/RisingLiberty/RexStl) |
+
+The tools Rex's build pipeline is made of live in `pipeline/toolchain`. Not to be confused with `source/4_tools`, which holds tools built with Rex.
+`rex_std` is part of the engine layer, as it's first party code. It's not linted by clang-tidy and static analysis, as it follows its own conventions.
+
+While developing Rex, every component is used from source. A change to any of them is picked up by the next setup, generation or build.
+
+All components are released with the same version as Rex, which is stored in `rex.version`.
+
+### Exporting
+`py _rex.py export <component>` turns a component into a commit for its standalone repository.
+The standalone repository is cloned in `.rex/export/<component>`, its content is replaced with the component as it is in Rex and the result is committed.
+Only files tracked by git are exported. By default the export refuses to run when the component has uncommitted changes, use `-allow-dirty` to export them anyway.
+
+- `-tag` tags the commit with `v<version>`.
+- `-push` pushes the commit (and tag). Without it, nothing leaves your machine, so you can review the export first.
+- `-version <version>` overrides the version from `rex.version`.
+- `-remote <url or path>` exports to a different repository than the one in `components.json`.
+
+Some components get extra treatment on export:
+- **rexpy**: the version in `pyproject.toml` is set to the release version.
+- **ninja** and **sharpmake**: they're built from source and zipped in the format regis expects when downloading tools (`.rex/export/artifacts/v<version>/Ninja.zip.001`). Attach this file to the GitHub release of that version, as projects depending on these tools download them from there.
+- **rex_std**: rex_std uses the same build pipeline as Rex. Its own copy of the pipeline is not kept in Rex, it's added on export: `_rex.py`, `pipeline/scripts` and `pipeline/sharpmake` come from Rex. Files that are specific to rex_std (eg. its solution `pipeline/sharpmake/src/sln.cs` and its `required_externals.json`) are kept in `source/1_engine/rex_std/pipeline` and take precedence.
+  Its dependencies are not exported as source. The export writes `pipeline/config/dependencies.json` with the rexpy version to install, and adds ninja and sharpmake to its `required_tools.json`, pointing to their released archives.
+
+Releasing everything for a new version:
+```sh
+py _rex.py export all -tag
+# review the commits in .rex/export/*, then push them
+# create the GitHub releases for ninja and sharpmake with the archives in .rex/export/artifacts/v<version>
+# publish rexpy to PyPI from .rex/export/rexpy
+```
+
+### Importing
+Changes made in a standalone repository (eg. merging upstream ninja or sharpmake changes into the forks) are brought back into Rex with `py _rex.py import <component>`.
+It copies the content of the component's branch into Rex and stages the changes. Use `-source <url or path>` to import from somewhere else, eg. a local clone, and `-ref <ref>` to import a specific branch, tag or commit.
+Files that are added by the export (the shared build pipeline and the generated files) are not imported.
 
 ## Generation
 Rex Engine uses a custom [Sharpmake](https://github.com/RisingLiberty/Sharpmake) for its generation. 
