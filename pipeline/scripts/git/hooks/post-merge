@@ -1,0 +1,22 @@
+#!/usr/bin/env python                                                                    
+
+# Prefer the rexpy sources that are part of this repository (pipeline/toolchain/rexpy) over an installed version.
+# Git runs hooks from the root of the working tree.
+import os as _os, sys as _sys
+if _os.path.isdir(_os.path.join(_os.getcwd(), 'pipeline', 'toolchain', 'rexpy', 'regis')):
+  _sys.path.insert(0, _os.path.join(_os.getcwd(), 'pipeline', 'toolchain', 'rexpy'))
+import os
+import regis.util
+import regis.diagnostics
+
+def main():
+  regis.diagnostics.log_info(f"running post-merge hook")
+
+  root = regis.util.find_root()
+  if os.system(f"py {os.path.join(root, '_rex.py')} setup") == 0:
+    os.system(f"py {os.path.join(root, '_rex.py')} generate")
+  else:
+    regis.diagnostics.log_err("setup failed.")
+
+if __name__ == "__main__":
+  main()
