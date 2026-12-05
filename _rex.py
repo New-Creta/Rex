@@ -44,11 +44,11 @@ export_script_path = os.path.join(scripts_path, 'export.py')
 local_rexpy_path = os.path.join(root, 'pipeline', 'toolchain', 'rexpy')
 dependencies_path = os.path.join(root, 'pipeline', 'config', 'dependencies.json')
 
-def _use_local_rexpy():
+def _should_use_local_rexpy():
   """Rexpy is used from source if its source code is part of this repository."""
   return os.path.isfile(os.path.join(local_rexpy_path, 'regis', '__init__.py'))
 
-if _use_local_rexpy():
+if _should_use_local_rexpy():
   # Make sure regis is imported from source, both in this script and in all the scripts it launches.
   sys.path.insert(0, local_rexpy_path)
   python_path = os.environ.get('PYTHONPATH', '')
@@ -87,7 +87,7 @@ def _is_distribution_installed(name : str):
 
 def _correct_regis_installed():
   """Verify if regis can be used. When using rexpy from source, this checks its dependencies are installed."""
-  if _use_local_rexpy():
+  if _should_use_local_rexpy():
     return all(_is_distribution_installed(_requirement_name(req)) for req in _local_rexpy_requirements())
 
   try:
@@ -96,8 +96,8 @@ def _correct_regis_installed():
     return False
 
 def _install_regis():
-  """Install what's needed to use regis. No checking gets performed"""
-  if _use_local_rexpy():
+  """Install what's needed to use regis."""
+  if _should_use_local_rexpy():
     requirements = _local_rexpy_requirements()
     print(f'Using rexpy from source at "{local_rexpy_path}", installing its dependencies.')
     # No --upgrade, so pip doesn't need to go online when the requirements are already met
@@ -122,7 +122,7 @@ def _run_script(scriptPath : str, args : list[str]):
     print(f'Error: script path "{abs_path}" doesn\'t exist.')
     print(f'This is possible if you\'re not running from the root of the repository')
     print(f'You\'re current working directory is: "{os.getcwd()}"')
-    return 1
+    return 999
 
   # Use the same python interpreter as the one running this script,
   # so the scripts use the packages that were installed by the setup.
@@ -156,10 +156,10 @@ def _exec_setup(argsToPassOn : list[str]):
   # including the internal setup script.
   # When using rexpy from source, its dependencies are always checked by pip
   # in case they changed. pip doesn't do anything if they're already met.
-  if _use_local_rexpy() or not _correct_regis_installed():
+  if _should_use_local_rexpy() or not _correct_regis_installed():
     res = _install_regis()
     if res != 0:
-      print('Error: failed to install rexpy.')
+      print(f'Error: failed to install rexpy. Error: {res}')
       return res
 
   # Now that we have regis installed,
@@ -219,7 +219,7 @@ def main():
     command_subparser.add_parser("validate", help="Validate the setup of rex.", add_help=False)
     command_subparser.add_parser("generate", help="Generate the solution of rex engine", add_help=False)
     command_subparser.add_parser("build", help="Build the rex engine", add_help=False)
-    command_subparser.add_parser("launch", help="Launch a previous build project with the engine.", add_help=False)
+    command_subparser.add_parser("launch", help="Launch a previously build project with the engine.", add_help=False)
     command_subparser.add_parser("unit-test", help="Run unit tests on the engine and projects.", add_help=False)
     command_subparser.add_parser("auto-test", help="Run auto tests on the engine and projects.", add_help=False)
     command_subparser.add_parser("fuzzy-test", help="Run fuzzy tests on the engine and projects.", add_help=False)
