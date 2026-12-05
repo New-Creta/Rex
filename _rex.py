@@ -8,30 +8,28 @@
 
 # The rex workflow is the following:
 #                              +--> Run
-# Setup -> Generate -> Build --+ 
+# Setup -> Generate -> Build --+
 #                              +--> Test
 
+# Rexpy (the regis python package) comes from one of 2 places:
+# - When developing rex, the rexpy source code is part of the repository (pipeline/toolchain/rexpy).
+#   That source code is used directly, it's never installed. Only its dependencies are installed.
+# - Projects that are exported from rex (eg. rex standard library) don't have the rexpy source code.
+#   They install the released version of rexpy that's specified in pipeline/config/dependencies.json.
+
 import os
+import re
 import argparse
 import sys
 import subprocess
 import importlib.metadata
+import json
 
-# Check if we have regis installed.
-# If not, we limit the amount of user input possibilities later on.
-try:
-  rexpy_installed = True
-  import regis
-except:
-  rexpy_installed = False
-
-required_rexpy_version = "0.1.92"
-
-# all scripts are located in ~/_build/scripts path.
+# all scripts are located in ~/pipeline/scripts path.
 # to make it easier to call these scripts wherever we need them
 # we cache their paths here.
-root = os.path.dirname(__file__)
-scripts_path = os.path.join(root, '_build', 'scripts')
+root = os.path.dirname(os.path.abspath(__file__))
+scripts_path = os.path.join(root, 'pipeline', 'scripts')
 setup_script_path = os.path.join(scripts_path, 'setup.py')
 validate_script_path = os.path.join(scripts_path, 'validate.py')
 generate_script_path = os.path.join(scripts_path, 'generate.py')
@@ -41,6 +39,78 @@ unit_test_script_path = os.path.join(scripts_path, 'unit_test.py')
 auto_test_script_path = os.path.join(scripts_path, 'auto_test.py')
 fuzzy_test_script_path = os.path.join(scripts_path, 'fuzzy_test.py')
 code_analysis_script_path = os.path.join(scripts_path, 'code_analysis.py')
+export_script_path = os.path.join(scripts_path, 'export.py')
+
+local_rexpy_path = os.path.join(root, 'pipeline', 'toolchain', 'rexpy')
+dependencies_path = os.path.join(root, 'pipeline', 'config', 'dependencies.json')
+
+def _use_local_rexpy():
+  """Rexpy is used from source if its source code is part of this repository."""
+  return os.path.isfile(os.path.join(local_rexpy_path, 'regis', '__init__.py'))
+
+if _use_local_rexpy():
+  # Make sure regis is imported from source, both in this script and in all the scripts it launches.
+  sys.path.insert(0, local_rexpy_path)
+  python_path = os.environ.get('PYTHONPATH', '')
+  os.environ['PYTHONPATH'] = local_rexpy_path if not python_path else f'{local_rexpy_path}{os.pathsep}{python_path}'
+
+def _local_rexpy_requirements():
+  """Return the python packages the local rexpy source depends on, as specified in its pyproject.toml"""
+  pyproject_path = os.path.join(local_rexpy_path, 'pyproject.toml')
+  try:
+    import tomllib
+    with open(pyproject_path, 'rb') as f:
+      return tomllib.load(f)['project']['dependencies']
+  except ImportError:
+    # tomllib is only available from python 3.11. Fall back to a simple parse of the dependencies list
+    with open(pyproject_path) as f:
+      match = re.search(r'^dependencies\s*=\s*\[(.*?)\]', f.read(), re.MULTILINE | re.DOTALL)
+    return re.findall(r'"([^"]+)"', match.group(1)) if match else []
+
+def _requirement_name(requirement : str):
+  return re.split(r'[<>=!~;\[\s]', requirement, maxsplit=1)[0]
+
+def _required_rexpy_version():
+  """The version of rexpy to install, when it's not used from source."""
+  if not os.path.isfile(dependencies_path):
+    return None
+
+  with open(dependencies_path) as f:
+    return json.load(f).get('rexpy')
+
+def _is_distribution_installed(name : str):
+  try:
+    importlib.metadata.distribution(name)
+    return True
+  except importlib.metadata.PackageNotFoundError:
+    return False
+
+def _correct_regis_installed():
+  """Verify if regis can be used. When using rexpy from source, this checks its dependencies are installed."""
+  if _use_local_rexpy():
+    return all(_is_distribution_installed(_requirement_name(req)) for req in _local_rexpy_requirements())
+
+  try:
+    return importlib.metadata.version('regis') == _required_rexpy_version()
+  except importlib.metadata.PackageNotFoundError:
+    return False
+
+def _install_regis():
+  """Install what's needed to use regis. No checking gets performed"""
+  if _use_local_rexpy():
+    requirements = _local_rexpy_requirements()
+    print(f'Using rexpy from source at "{local_rexpy_path}", installing its dependencies.')
+    # No --upgrade, so pip doesn't need to go online when the requirements are already met
+    return subprocess.call([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check', '--quiet'] + requirements)
+
+  version = _required_rexpy_version()
+  if not version:
+    print(f'Error: no rexpy version specified in "{dependencies_path}" and rexpy source not found at "{local_rexpy_path}".')
+    return 1
+
+  return subprocess.call([sys.executable, '-m', 'pip', 'install', '--upgrade', f'regis=={version}'])
+
+rexpy_installed = _correct_regis_installed()
 
 def _run_script(scriptPath : str, args : list[str]):
   """Run the script if it exists. Warn if it doesn't."""
@@ -52,10 +122,12 @@ def _run_script(scriptPath : str, args : list[str]):
     print(f'Error: script path "{abs_path}" doesn\'t exist.')
     print(f'This is possible if you\'re not running from the root of the repository')
     print(f'You\'re current working directory is: "{os.getcwd()}"')
-    return
-  
+    return 1
+
+  # Use the same python interpreter as the one running this script,
+  # so the scripts use the packages that were installed by the setup.
   script_args = []
-  script_args.append('python')
+  script_args.append(sys.executable)
   script_args.append(scriptPath)
   script_args.extend(args)
   print(f'running: {" ".join(script_args)}')
@@ -71,25 +143,10 @@ def _exec_version():
   # This is a convenient way to query the engine version
   # from various different points without having to hardcode
   # it every time.
-  root = os.path.dirname(__file__)
   rex_version_filename = os.path.join(root, 'rex.version')
   with open(rex_version_filename) as f:
     version = f.readline()
     print(f'Rex Engine version: {version}')
-
-def _install_regis():
-  """Install the required version of regis. No checking gets performed"""
-  os.system(f"py -m pip install --upgrade \"regis=={required_rexpy_version}\"")
-
-def _correct_regis_installed():
-  """Verify if regis is installed and if it's installed, that it's the right version."""
-  if not rexpy_installed:
-    return False
-  
-  if not importlib.metadata.distribution("regis").version == required_rexpy_version:
-    return False
-  
-  return True
 
 def _exec_setup(argsToPassOn : list[str]):
   """Install regis if needed. Execute the internal setup script afterwards."""
@@ -97,10 +154,15 @@ def _exec_setup(argsToPassOn : list[str]):
   # We need to make sure we install it first.
   # After it's installed, we can call all other scripts
   # including the internal setup script.
-  if not _correct_regis_installed():
-    _install_regis()
+  # When using rexpy from source, its dependencies are always checked by pip
+  # in case they changed. pip doesn't do anything if they're already met.
+  if _use_local_rexpy() or not _correct_regis_installed():
+    res = _install_regis()
+    if res != 0:
+      print('Error: failed to install rexpy.')
+      return res
 
-  # Now that we have regis installed, 
+  # Now that we have regis installed,
   # We call the internal setup scripts
   return _run_script(setup_script_path, argsToPassOn)
 
@@ -136,6 +198,10 @@ def _exec_code_analysis(argsToPassOn : str):
   """Execute the internal code analysis script"""
   return _run_script(code_analysis_script_path, argsToPassOn)
 
+def _exec_export(argsToPassOn : str):
+  """Execute the internal export script"""
+  return _run_script(export_script_path, argsToPassOn)
+
 def main():
   # look into sub parsers
   parser = argparse.ArgumentParser()
@@ -143,6 +209,9 @@ def main():
   command_subparser = parser.add_subparsers(dest='command')
 
   command_subparser.add_parser('setup', help='Perform the setup of the rex engine', add_help=False)
+
+  # Exporting only exists in the rex repository itself, not in projects exported from it.
+  can_export = os.path.isfile(export_script_path)
 
   if not rexpy_installed:
     print("Warning: rexpy not installed. Only setup is possible.")
@@ -155,7 +224,8 @@ def main():
     command_subparser.add_parser("auto-test", help="Run auto tests on the engine and projects.", add_help=False)
     command_subparser.add_parser("fuzzy-test", help="Run fuzzy tests on the engine and projects.", add_help=False)
     command_subparser.add_parser("code-analysis", help="Run code analysis on the engine and projects.", add_help=False)
-
+    if can_export:
+      command_subparser.add_parser("export", help="Export a project that's also released standalone (rexpy, sharpmake, ninja, rex_std) to its standalone repository. Use -list to list them.", add_help=False)
   args, unknown_args = parser.parse_known_args()
 
   # If only 1 argument is provided (the path to the module)
@@ -169,7 +239,7 @@ def main():
   if args.version:
     _exec_version()
     exit(0)
-  
+
   res = 0
   if args.command == 'setup':
     res = _exec_setup(unknown_args)
@@ -199,8 +269,11 @@ def main():
     if args.command == 'code-analysis':
       res = _exec_code_analysis(unknown_args)
 
+    if can_export:
+      if args.command == 'export':
+        res = _exec_export(unknown_args)
+
   sys.exit(res)
 
 if __name__ == "__main__":
   main()
-  
