@@ -12,7 +12,6 @@
 
 import os
 import sys
-import json
 import shutil
 import argparse
 import subprocess
@@ -35,15 +34,11 @@ export_config_filepath = os.path.join(root, 'pipeline', 'config', 'export.json')
 def _exe_extension():
   return '.exe' if regis.util.is_windows() else ''
 
-def _load_json(path : str):
-  if not os.path.isfile(path):
-    return {}
-  with open(path) as f:
-    return json.load(f)
-
 def source_tools():
   """Return the tools that need to be built from source, keyed by name."""
-  config = _load_json(export_config_filepath)
+  # Projects exported from Rex don't have an export config, they don't build any tools from source
+  # therefore we can't enforce that an export file exists
+  config = regis.rex_json.load_file(export_config_filepath, default={})
   tools = {}
   for name, project in config.get('projects', {}).items():
     if 'build_from_source' not in project:
@@ -71,8 +66,9 @@ def _compiler_env():
   if not regis.util.is_windows():
     return env
 
-  tool_paths = _load_json(tool_paths_filepath)
-  lib_paths = _load_json(lib_paths_filepath)
+  # The tool and lib paths caches only exist once setup installed tools and libs
+  tool_paths = regis.rex_json.load_file(tool_paths_filepath, default={})
+  lib_paths = regis.rex_json.load_file(lib_paths_filepath, default={})
   compiler = tool_paths.get('msvc_compiler_path', '')
   if not compiler or not os.path.isfile(compiler):
     regis.diagnostics.log_err('msvc compiler not found, it is needed to build tools from source. Please run the setup.')
@@ -225,7 +221,7 @@ def install():
     return True
 
   with regis.task_raii_printing.TaskRaiiPrint('building tools from source'):
-    tool_paths = _load_json(tool_paths_filepath)
+    tool_paths = regis.rex_json.load_file(tool_paths_filepath, default={})
     success = True
     for name, project in tools.items():
       path = build(name)
@@ -243,7 +239,7 @@ def install():
 def query():
   """Check if all tools that need to be built from source are built. Returns True if they are."""
   tools = source_tools()
-  tool_paths = _load_json(tool_paths_filepath)
+  tool_paths = regis.rex_json.load_file(tool_paths_filepath, default={})
   res = True
   for name, project in tools.items():
     config_name = project['build_from_source']['config_name']
