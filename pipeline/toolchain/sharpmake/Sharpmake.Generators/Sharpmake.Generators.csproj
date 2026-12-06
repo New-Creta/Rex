@@ -113,6 +113,7 @@
     <Compile Include="FileGeneratorUtilities.cs" />
     <Compile Include="GeneratorManager.cs" />
     <Compile Include="Generic\GenericProjectOptionsGenerator.cs" />
+    <Compile Include="Generic\GitFileStatus.cs" />
     <Compile Include="Generic\JsonCompilationDatabase.cs" />
     <Compile Include="Generic\MakeApplication.Template.cs" />
     <Compile Include="Generic\MakeApplication.cs" />
