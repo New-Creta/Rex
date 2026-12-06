@@ -18,7 +18,7 @@ import regis.required_libs
 import regis.required_externals
 import regis.util
 import regis.git
-import source_tools
+import build_toolchain
 
 def _validate_file_present(filepath : str, missingFiles : list[str]):
   if not os.path.isfile(filepath):
@@ -129,9 +129,9 @@ def _validate(promptAutoFix : bool):
      invalid_setup = True
 
   # check if the tools that are built from source are built
-  if not source_tools.query():
+  if not build_toolchain.query():
      regis.diagnostics.log_err(f'Not all tools are built from source')
-     auto_fix_funcs.append(source_tools.install)
+     auto_fix_funcs.append(build_toolchain.install)
      invalid_setup = True
 
   # check if we have the required sharpmake scripts

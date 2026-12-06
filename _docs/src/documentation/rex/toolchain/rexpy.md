@@ -21,7 +21,7 @@ The virtual environment is used by everything that runs a script of the pipeline
 - The git hooks (`pipeline/scripts/git/hooks`) are started by git with the first python it finds. They start themselves again with the python of the virtual environment, through `hook_utils.py`, which setup copies into `.git/hooks` together with the hooks.
 - The post build script (`source/post_build.py`) is launched by the build with the python of the virtual environment.
 
-To run a script of the pipeline on its own, use the python of the virtual environment, eg. `.venv\Scripts\python pipeline/scripts/source_tools.py`, or activate the virtual environment first (`.venv\Scripts\activate`).
+To run a script of the pipeline on its own, use the python of the virtual environment, eg. `.venv\Scripts\python pipeline/scripts/build_toolchain.py`, or activate the virtual environment first (`.venv\Scripts\activate`).
 
 ### Keeping the virtual environment up to date
 Setup only installs regis again when something changed: what's installed is written to `.venv/rex_install.json`, together with a hash of regis's `pyproject.toml`. A changed `pyproject.toml` (eg. a new dependency) installs regis again on the next setup, which runs after every pull through the post-merge hook.
@@ -31,7 +31,7 @@ To start from scratch, delete `.venv` and run `py _rex.py setup`.
 
 ### IDEs
 Most IDEs (eg. VS Code and PyCharm) pick up a `.venv` in the root of the workspace automatically. If not, select `.venv\Scripts\python.exe` as the python interpreter.
-The scripts in `pipeline/scripts` also import each other (eg. `import source_tools`). Python finds those because they sit next to the script that's running, an IDE doesn't know that. Add `pipeline/scripts` to the IDE's extra paths, eg. for VS Code:
+The scripts in `pipeline/scripts` also import each other (eg. `import build_toolchain`). Python finds those because they sit next to the script that's running, an IDE doesn't know that. Add `pipeline/scripts` to the IDE's extra paths, eg. for VS Code:
 ```json
 "python.analysis.extraPaths": ["pipeline/scripts"]
 ```

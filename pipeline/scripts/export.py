@@ -30,7 +30,7 @@ import regis.util
 import regis.rex_json
 import regis.diagnostics
 
-import source_tools
+import build_toolchain
 
 root = regis.util.find_root()
 settings = regis.rex_json.load_file(os.path.join(root, regis.util.SettingsPathFromRoot))
@@ -141,7 +141,7 @@ def _check_uncommitted_changes(name : str, project : dict, config : dict, allow_
   # The paths whose changes end up in the export, as git pathspecs (relative to the Rex root):
   # - the project itself, always
   # - for projects that use the build system, also _rex.py and the pipeline folder, as those are exported with it.
-  #   This is broader than the build system files in export.json (eg. pipeline/config/source_tools.json isn't exported),
+  #   This is broader than the build system files in export.json (eg. pipeline/config/toolchain.json isn't exported),
   #   but it's a simple, safe approximation: it can only stop an export too often, never let a change slip through.
   paths = [project['path']]
   if project.get('uses_build_system', False):
@@ -205,16 +205,16 @@ def _prepare_export_repo(name : str, project : dict, remote : str):
 ###############################################################################
 
 def _check_source_tool(name : str, project : dict):
-  """Make sure a project and the tool it's built as (see source_tools.json) agree with each other.
+  """Make sure a project and the tool it's built as (see toolchain.json) agree with each other.
   Building a tool from source and exporting it are configured separately, so they can drift apart."""
-  tool = source_tools.source_tools().get(name)
+  tool = build_toolchain.load_tools().get(name)
   if tool is None:
     if 'release_archive' in project:
-      raise ExportError(f'{name} has a release archive, but it isn\'t a tool that\'s built from source. Add it to {source_tools.config_filepath}')
+      raise ExportError(f'{name} has a release archive, but it isn\'t a tool that\'s built from source. Add it to {build_toolchain.config_filepath}')
     return
 
   if os.path.normpath(tool['path']) != os.path.normpath(project['path']):
-    raise ExportError(f'{name} is at "{project["path"]}" in {config_filepath}, but at "{tool["path"]}" in {source_tools.config_filepath}')
+    raise ExportError(f'{name} is at "{project["path"]}" in {config_filepath}, but at "{tool["path"]}" in {build_toolchain.config_filepath}')
 
 def _apply_version_stamps(repo : str, project : dict, version : str):
   for stamp in project.get('version_stamps', []):
@@ -236,7 +236,7 @@ def _create_release_archive(name : str, project : dict, version : str):
   artifacts_dir = os.path.join(export_dir, 'artifacts', f'v{version}')
   os.makedirs(artifacts_dir, exist_ok=True)
 
-  files_root, files = source_tools.release_files(name)
+  files_root, files = build_toolchain.release_files(name)
   if files_root is None:
     raise ExportError(f'failed to build {name} from source, can\'t create its release archive')
 

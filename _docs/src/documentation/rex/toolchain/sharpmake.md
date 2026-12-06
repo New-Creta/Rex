@@ -16,11 +16,11 @@ Not to be confused with `pipeline/sharpmake`, which holds Rex's own sharpmake *s
 Sharpmake is built at the end of the setup. It requires the [.NET SDK](https://dotnet.microsoft.com/download).
 To build it on its own:
 ```sh
-.venv\Scripts\python pipeline/scripts/source_tools.py sharpmake
+.venv\Scripts\python pipeline/scripts/build_toolchain.py sharpmake
 ```
 
 This runs `dotnet build` on `Sharpmake.Application/Sharpmake.Application.csproj`, in release, for .NET Framework 4.7.2 (`net472`).
-The build settings (project, configuration and framework) are stored in sharpmake's entry in `pipeline/config/source_tools.json`.
+The build settings (project, configuration and framework) are stored in sharpmake's entry in `pipeline/config/toolchain.json`.
 
 Like [ninja](ninja.md), the binaries are put outside of the source folder, in `.rex/tools/from_source/sharpmake`. This is done by passing `-o` to `dotnet build`, which overrides the output paths in sharpmake's project files.
 Sharpmake's project files still put their intermediate files in its own `tmp` folder (`pipeline/toolchain/sharpmake/tmp`), which is ignored by git. Those are kept so builds stay incremental.

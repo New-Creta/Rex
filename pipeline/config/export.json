@@ -3,7 +3,7 @@
     "The projects whose source lives inside the Rex repository but that are also released as standalone repositories.",
     "Use 'py _rex.py export <project>' to produce a commit for its standalone repository.",
     "Every project is released as <rex major>.<rex minor>.<patch>, the patch is counted per project (from the tags of its standalone repository).",
-    "A project with a 'release_archive' must be a tool in source_tools.json, its release archive is made of the binaries built from source.",
+    "A project with a 'release_archive' must be a tool in toolchain.json, its release archive is made of the binaries built from source.",
     "Projects that depend on other projects in this file use released versions of them, never their source.",
     "Which versions is the responsibility of the project itself (eg. rex_std's own pipeline/config/required_tools.json), export never changes them.",
     "'tests' are command lines that run, in order, in the root of a fresh checkout of an export before it's tagged or pushed.",

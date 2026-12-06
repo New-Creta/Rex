@@ -15,27 +15,27 @@ While developing Rex, every tool of the toolchain is used straight from its sour
 A change to any of them is picked up by the next setup, generation or build, there's no need to release them first.
 
 - RexPy is installed from source in the python virtual environment (`.venv`) that setup creates, see [RexPy](rexpy.md#how-rex-uses-it).
-- Ninja and Sharpmake are compiled at the end of the setup by [`source_tools.py`](#building-from-source).
+- Ninja and Sharpmake are compiled at the end of the setup by [`build_toolchain.py`](#building-from-source).
 
 ### Building from source
-`pipeline/scripts/source_tools.py` builds the tools that need compiling. It's called at the end of `py _rex.py setup`, but it can also be run on its own.
+`pipeline/scripts/build_toolchain.py` builds the tools that need compiling. It's called at the end of `py _rex.py setup`, but it can also be run on its own.
 Like every script of the pipeline, it needs the python of the virtual environment:
 ```sh
 # build all of them
-.venv\Scripts\python pipeline/scripts/source_tools.py
+.venv\Scripts\python pipeline/scripts/build_toolchain.py
 
 # build specific tools
-.venv\Scripts\python pipeline/scripts/source_tools.py ninja sharpmake
+.venv\Scripts\python pipeline/scripts/build_toolchain.py ninja sharpmake
 ```
 
 The paths of the built executables are written to the tool paths cache (`.rex/tools/tool_paths.json`), the same cache that's used for downloaded tools. The rest of the pipeline doesn't know or care whether a tool was downloaded or built from source.
 `py _rex.py validate` checks that the tools are built and that the cache points to them.
 
-The tools that are built from source are described in `pipeline/config/source_tools.json`: where their source is, how they're built (`kind`) and the name they get in the tool paths cache (`config_name`).
+The tools that are built from source are described in `pipeline/config/toolchain.json`: where their source is, how they're built (`kind`) and the name they get in the tool paths cache (`config_name`).
 
 A tool's `kind` describes how it's built:
 - `ninja_bootstrap`: ninja's own bootstrap procedure (`configure.py --bootstrap`). Only ninja builds this way.
-- `dotnet`: `dotnet build` on a .NET project, with the `project`, `configuration` and `framework` from the tool's entry. Sharpmake builds this way, and so can any other .NET tool, without changing `source_tools.py`.
+- `dotnet`: `dotnet build` on a .NET project, with the `project`, `configuration` and `framework` from the tool's entry. Sharpmake builds this way, and so can any other .NET tool, without changing `build_toolchain.py`.
 
 ## Standalone repositories
 Each tool is also released as its own repository, so projects outside of Rex can use it.

@@ -1,5 +1,5 @@
 # This script builds the tools that Rex keeps in source form (eg. ninja and sharpmake).
-# Which tools these are is described in pipeline/config/source_tools.json.
+# Which tools these are is described in pipeline/config/toolchain.json.
 # The setup script calls this after the compilers and libraries are installed,
 # as building some of these tools (eg. ninja) requires a C++ compiler.
 #
@@ -26,12 +26,12 @@ libs_install_dir = os.path.join(intermediate_dir, settings['libs_folder'])
 tool_paths_filepath = os.path.join(tools_install_dir, 'tool_paths.json')
 lib_paths_filepath = os.path.join(libs_install_dir, 'lib_paths.json')
 source_builds_dir = os.path.join(tools_install_dir, 'from_source')
-config_filepath = os.path.join(root, 'pipeline', 'config', 'source_tools.json')
+config_filepath = os.path.join(root, 'pipeline', 'config', 'toolchain.json')
 
 def _exe_extension():
   return '.exe' if regis.util.is_windows() else ''
 
-def source_tools():
+def load_tools():
   """Return the tools that need to be built from source, keyed by name."""
   # Projects exported from Rex don't have this config as they don't build any tools from source
   config = regis.rex_json.load_file(config_filepath, default={})
@@ -204,7 +204,7 @@ def _dotnet_release_files(name : str, tool : dict):
 # interface
 ###############################################################################
 
-# A tool's 'kind' in source_tools.json is how it's built, not what it is.
+# A tool's 'kind' in toolchain.json is how it's built, not what it is.
 # kind -> (build function, release files function, expected output function)
 _builders = {
   'ninja_bootstrap': (_build_ninja_bootstrap, _ninja_bootstrap_release_files, _ninja_bootstrap_output),
@@ -219,7 +219,7 @@ def _builder(tool : dict):
 
 def build(name : str):
   """Build a single tool from source. Returns the path to the executable or None on failure."""
-  tools = source_tools()
+  tools = load_tools()
   if name not in tools:
     regis.diagnostics.log_err(f'"{name}" is not a tool that is built from source')
     return None
@@ -234,13 +234,13 @@ def release_files(name : str):
   if build(name) is None:
     return None, []
 
-  tool = source_tools()[name]
+  tool = load_tools()[name]
   _, release_files_func, _ = _builder(tool)
   return release_files_func(name, tool)
 
 def install():
   """Build all the tools from source and cache their paths. Returns True on success."""
-  tools = source_tools()
+  tools = load_tools()
   if len(tools) == 0:
     return True
 
@@ -262,7 +262,7 @@ def install():
 
 def query():
   """Check if all tools that need to be built from source are built. Returns True if they are."""
-  tools = source_tools()
+  tools = load_tools()
   tool_paths = regis.rex_json.load_file(tool_paths_filepath, default={})
   res = True
   for name, tool in tools.items():

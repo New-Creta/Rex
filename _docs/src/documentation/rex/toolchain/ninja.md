@@ -13,7 +13,7 @@ Ninja files are used instead of IDE specific project files, as they work the sam
 Ninja is automatically built at the end of the setup, as it needs the C++ compiler that the setup installs.
 To build it on its own:
 ```sh
-.venv\Scripts\python pipeline/scripts/source_tools.py ninja
+.venv\Scripts\python pipeline/scripts/build_toolchain.py ninja
 ```
 
 The first build bootstraps ninja with its own `configure.py --bootstrap`, which builds it outside of its source folder, in `.rex/tools/from_source/ninja`.
@@ -22,7 +22,7 @@ After that, builds are incremental: the bootstrap executable rebuilds `ninja.exe
 The build folder remembers where the source code was when it was configured. When that changes (eg. checking out a branch where ninja lives somewhere else), ninja is bootstrapped again.
 
 ### Troubleshooting
-- **The bootstrap can't find its own executables**: some shells set `NoDefaultCurrentDirectoryInExePath`, which stops Windows from running executables from the current folder. The bootstrap relies on that, so `source_tools.py` clears the variable for the processes it launches.
+- **The bootstrap can't find its own executables**: some shells set `NoDefaultCurrentDirectoryInExePath`, which stops Windows from running executables from the current folder. The bootstrap relies on that, so `build_toolchain.py` clears the variable for the processes it launches.
 - **Something is wrong with the build folder**: delete `.rex/tools/from_source/ninja` and build again, it's bootstrapped from scratch.
 
 ## Export

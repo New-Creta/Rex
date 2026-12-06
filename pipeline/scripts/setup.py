@@ -26,7 +26,7 @@ import regis.diagnostics
 import regis.task_raii_printing
 import regis.git_hooks
 import shutil
-import source_tools
+import build_toolchain
 
 root_path = regis.util.find_root()
 settings = regis.rex_json.load_file(os.path.join(root_path, regis.util.SettingsPathFromRoot))
@@ -79,7 +79,7 @@ def _exec_query():
   regis.required_externals.query()
 
   regis.diagnostics.log_no_color('--------------------------------')
-  source_tools.query()
+  build_toolchain.query()
 
   regis.diagnostics.log_no_color('--------------------------------')
 
@@ -109,7 +109,7 @@ def _exec_run():
     # Next, build the tools rex keeps in source form (eg. ninja, sharpmake).
     # This needs to happen after the compilers and libraries are installed, as some of them are C++ projects.
     # Projects exported from rex don't have any of these, they download released versions of the tools instead.
-    if not source_tools.install():
+    if not build_toolchain.install():
       regis.diagnostics.log_err('Failed to build tools from source')
       return False
 
