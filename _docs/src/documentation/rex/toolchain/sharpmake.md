@@ -28,3 +28,37 @@ Sharpmake's project files still put their intermediate files in its own `tmp` fo
 ## Export
 On export, sharpmake is built from source and zipped in the format regis expects when it downloads a tool: `.rex/export/artifacts/v<version>/Sharpmake.zip.001`.
 Attach this file to the GitHub release of that version, projects outside of Rex download sharpmake from there.
+
+Exporting sharpmake with the version in `rex.version`:
+```sh
+py _rex.py export sharpmake -tag
+```
+
+This doesn't push anything yet, so you can review the result first:
+1. The commit (and the `v<version>` tag) is created in the clone of the standalone repository, `.rex/export/sharpmake`.
+2. The release archive is created in `.rex/export/artifacts/v<version>/Sharpmake.zip.001`.
+
+Once you're happy with it, push the commit and the tag (the export prints this command for you). The fork's branch is `rex_dev`, not `main`:
+```sh
+git -C .rex/export/sharpmake push origin rex_dev v<version>
+```
+Then create the GitHub release for the `v<version>` tag and attach `Sharpmake.zip.001` to it.
+
+To skip the review and push right away, export with `-push`:
+```sh
+py _rex.py export sharpmake -tag -push
+```
+Don't run the export a second time to push a reviewed export: the tag already exists, so `-tag` fails.
+
+Other options:
+```sh
+# export a specific version instead of the one in rex.version
+py _rex.py export sharpmake -version 1.0.0 -tag
+
+# export to a different repository, eg. a local clone or another fork, to try out an export
+py _rex.py export sharpmake -remote D:/path/to/Sharpmake
+
+# export even if sharpmake has uncommitted changes in Rex
+py _rex.py export sharpmake -allow-dirty
+```
+See [Standalone repositories](../rex_pipeline.md#standalone-repositories) for more on exporting.
