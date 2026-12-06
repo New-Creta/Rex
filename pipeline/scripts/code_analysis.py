@@ -7,7 +7,7 @@ import regis.util
 from datetime import datetime
 
 root_path = regis.util.find_root()
-settings = regis.rex_json.load_file(os.path.join(root_path, regis.util.settingsPathFromRoot))
+settings = regis.rex_json.load_file(os.path.join(root_path, regis.util.SettingsPathFromRoot))
 
 if __name__ == "__main__":
   parser = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)

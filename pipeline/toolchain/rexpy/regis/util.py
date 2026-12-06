@@ -10,7 +10,7 @@ from pathlib import Path
 import regis.diagnostics
 import regis.rex_json
 
-settingsPathFromRoot = os.path.join("pipeline", "config", "settings.json")
+SettingsPathFromRoot = os.path.join("pipeline", "config", "settings.json")
 
 def create_version_file(directory : str, tag : str):
     version = {

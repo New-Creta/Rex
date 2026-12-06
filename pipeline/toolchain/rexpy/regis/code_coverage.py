@@ -11,7 +11,7 @@ import regis.rex_json
 
 html_report_folder = "lcov"
 root_path = regis.util.find_root()
-settings = regis.rex_json.load_file(os.path.join(root_path, regis.util.settingsPathFromRoot))
+settings = regis.rex_json.load_file(os.path.join(root_path, regis.util.SettingsPathFromRoot))
 
 def create_index_rawdata(rawdataPath):
   log_folder = os.path.join(root_path, settings["intermediate_folder"], settings["logs_folder"])

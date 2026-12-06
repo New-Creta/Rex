@@ -23,7 +23,7 @@ import regis.diagnostics
 import regis.task_raii_printing
 
 root = regis.util.find_root()
-settings = regis.rex_json.load_file(os.path.join(root, regis.util.settingsPathFromRoot))
+settings = regis.rex_json.load_file(os.path.join(root, regis.util.SettingsPathFromRoot))
 intermediate_dir = os.path.join(root, settings['intermediate_folder'])
 tools_install_dir = os.path.join(intermediate_dir, settings['tools_folder'])
 libs_install_dir = os.path.join(intermediate_dir, settings['libs_folder'])

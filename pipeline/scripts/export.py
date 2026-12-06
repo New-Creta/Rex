@@ -27,7 +27,7 @@ import regis.diagnostics
 import source_tools
 
 root = regis.util.find_root()
-settings = regis.rex_json.load_file(os.path.join(root, regis.util.settingsPathFromRoot))
+settings = regis.rex_json.load_file(os.path.join(root, regis.util.SettingsPathFromRoot))
 intermediate_dir = os.path.join(root, settings['intermediate_folder'])
 export_dir = os.path.join(intermediate_dir, 'export')
 config_filepath = os.path.join(root, 'pipeline', 'config', 'export.json')

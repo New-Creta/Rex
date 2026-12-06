@@ -32,7 +32,7 @@ from enum import Enum, auto
 
 root_path = regis.util.find_root()
 tool_paths_dict = regis.required_tools.tool_paths_dict
-settings = regis.rex_json.load_file(os.path.join(root_path, regis.util.settingsPathFromRoot))
+settings = regis.rex_json.load_file(os.path.join(root_path, regis.util.SettingsPathFromRoot))
 _pass_results = {}
 
 iwyu_intermediate_dir = "iwyu"

@@ -49,7 +49,7 @@ def __gen_cached_changes_regex():
   return __build_regex(files)
 
 def __generate():
-  settings_path = os.path.join(root, regis.util.settingsPathFromRoot)
+  settings_path = os.path.join(root, regis.util.SettingsPathFromRoot)
 
   regex = __gen_cached_changes_regex()
 

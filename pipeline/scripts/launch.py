@@ -24,7 +24,7 @@ import regis.diagnostics
 # This gets generated during the build phase.
 # This script uses that file to determine which projects exist and can be launched
 root = regis.util.find_root()  
-settings_path = os.path.join(root, regis.util.settingsPathFromRoot)
+settings_path = os.path.join(root, regis.util.SettingsPathFromRoot)
 settings = regis.rex_json.load_file(settings_path)
 intermediate_path = os.path.join(root, settings['intermediate_folder'], settings['build_folder'])
 build_projects_path = os.path.join(intermediate_path, settings['build_projects_filename'])

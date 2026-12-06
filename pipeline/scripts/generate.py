@@ -39,7 +39,7 @@ if __name__ == "__main__":
   config = regis.generation.create_config(args, args.use_default_config)
 
   # call generation code to launch sharpmake
-  settings_path = os.path.join(root, regis.util.settingsPathFromRoot)
+  settings_path = os.path.join(root, regis.util.SettingsPathFromRoot)
   settings = regis.rex_json.load_file(settings_path)
 
   # Sharpmake expects to be run from the root directory

@@ -29,7 +29,7 @@ import shutil
 import source_tools
 
 root_path = regis.util.find_root()
-settings = regis.rex_json.load_file(os.path.join(root_path, regis.util.settingsPathFromRoot))
+settings = regis.rex_json.load_file(os.path.join(root_path, regis.util.SettingsPathFromRoot))
 intermediate_dir = os.path.join(root_path, settings["intermediate_folder"])
 
 misc_folders = settings["misc_folders"]

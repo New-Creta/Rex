@@ -12,7 +12,7 @@ import regis.diagnostics
 from pathlib import Path
 
 root = regis.util.find_root()
-settings = regis.rex_json.load_file(os.path.join(root, regis.util.settingsPathFromRoot))
+settings = regis.rex_json.load_file(os.path.join(root, regis.util.SettingsPathFromRoot))
 temp_dir = os.path.join(root, settings["intermediate_folder"])
 tools_install_dir = os.path.join(temp_dir, settings["tools_folder"])
 tool_paths_filepath = os.path.join(tools_install_dir, "tool_paths.json")
