@@ -10,8 +10,7 @@ Ninja files are used instead of IDE specific project files, as they work the sam
 | Built in | `.rex/tools/from_source/ninja` |
 
 ## Building
-Ninja is automatically built at the end of the setup, as it needs the C++ compiler that the setup installs.
-To build it on its own:
+Ninja is automatically built at the end of the setup. If you want to build it on its own:
 ```sh
 .venv\Scripts\python pipeline/scripts/build_toolchain.py ninja
 ```
@@ -48,7 +47,7 @@ To skip the review and push right away, export with `-push`:
 ```sh
 py _rex.py export ninja -tag -push
 ```
-Don't run the export a second time to push a reviewed export: its tag already exists, so the export would create the next version instead.
+**Don't** run the export a second time to push a reviewed export: its tag already exists, so the export would create the next version instead.
 
 Other options:
 ```sh

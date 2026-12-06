@@ -12,7 +12,7 @@ Every script launched by `_rex.py` imports regis for things like diagnostics, fi
 
 ## How Rex uses it
 All python scripts of the pipeline run in a python virtual environment in the root of the repository, `.venv`.
-`py _rex.py setup` creates it and installs the python packages listed in `pipeline/config/requirements.txt` in it, using [pip's requirements file format](https://pip.pypa.io/en/stable/reference/requirements-file-format/). In Rex, that's regis from source, in editable mode (`-e pipeline/toolchain/rexpy`):
+`py _rex.py setup` creates it and installs the python packages listed in `pipeline/config/requirements.txt`. In Rex, that's regis from source, in editable mode (`-e pipeline/toolchain/rexpy`):
 - Editable means regis isn't copied into the virtual environment, it points to its source code. Changing regis is like changing any other code in Rex: edit it and the next command you run uses it.
 - pip also installs everything regis depends on, as listed in its `pyproject.toml`, in the virtual environment. Nothing is installed in your global python.
 
@@ -71,7 +71,7 @@ To skip the review and push the commit and tag right away, export with `-push`. 
 ```sh
 py _rex.py export rexpy -tag -push
 ```
-Don't run the export a second time to push a reviewed export: its tag already exists, so the export would create the next version instead.
+**Don't** run the export a second time to push a reviewed export: its tag already exists, so the export would create the next version instead.
 
 Other options:
 ```sh

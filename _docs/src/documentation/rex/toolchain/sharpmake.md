@@ -48,7 +48,7 @@ To skip the review and push right away, export with `-push`:
 ```sh
 py _rex.py export sharpmake -tag -push
 ```
-Don't run the export a second time to push a reviewed export: its tag already exists, so the export would create the next version instead.
+**Don't** run the export a second time to push a reviewed export: its tag already exists, so the export would create the next version instead.
 
 Other options:
 ```sh
