@@ -4,12 +4,21 @@
 
 import os
 import sys
+import subprocess
 
-def use_local_rexpy():
-  """Make regis importable from the rexpy source code in this repository (pipeline/toolchain/rexpy), if it's there.
-  Otherwise the installed version of regis is used.
+def run_in_venv():
+  """Make sure this hook runs with the python of the virtual environment in the root of the repository (.venv).
+  That's where setup installs regis and everything it depends on.
+  Git runs hooks with the first python it finds, so if that's a different one, the hook is started again with the right one.
   Call this before importing regis."""
   # Git runs hooks from the root of the working tree.
-  local_rexpy_path = os.path.join(os.getcwd(), 'pipeline', 'toolchain', 'rexpy')
-  if os.path.isdir(os.path.join(local_rexpy_path, 'regis')):
-    sys.path.insert(0, local_rexpy_path)
+  venv_path = os.path.join(os.getcwd(), '.venv')
+  if os.path.normcase(os.path.realpath(sys.prefix)) == os.path.normcase(os.path.realpath(venv_path)):
+    return
+
+  venv_python_path = os.path.join(venv_path, 'Scripts', 'python.exe') if os.name == 'nt' else os.path.join(venv_path, 'bin', 'python')
+  if not os.path.isfile(venv_python_path):
+    print(f'warning: no python virtual environment found at "{venv_path}", run "py _rex.py setup" to create it.')
+    return
+
+  sys.exit(subprocess.call([venv_python_path] + sys.argv))

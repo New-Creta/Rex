@@ -13,7 +13,7 @@ Ninja files are used instead of IDE specific project files, as they work the sam
 Ninja is automatically built at the end of the setup, as it needs the C++ compiler that the setup installs.
 To build it on its own:
 ```sh
-py pipeline/scripts/source_tools.py ninja
+.venv\Scripts\python pipeline/scripts/source_tools.py ninja
 ```
 
 The first build bootstraps ninja with its own `configure.py --bootstrap`, which builds it outside of its source folder, in `.rex/tools/from_source/ninja`.

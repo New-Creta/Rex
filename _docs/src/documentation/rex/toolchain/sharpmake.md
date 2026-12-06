@@ -16,7 +16,7 @@ Not to be confused with `pipeline/sharpmake`, which holds Rex's own sharpmake *s
 Sharpmake is built at the end of the setup. It requires the [.NET SDK](https://dotnet.microsoft.com/download).
 To build it on its own:
 ```sh
-py pipeline/scripts/source_tools.py sharpmake
+.venv\Scripts\python pipeline/scripts/source_tools.py sharpmake
 ```
 
 This runs `dotnet build` on `Sharpmake.Application/Sharpmake.Application.csproj`, in release, for .NET Framework 4.7.2 (`net472`).

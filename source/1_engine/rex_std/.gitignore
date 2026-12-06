@@ -45,6 +45,7 @@
 docs/book/
 
 .rex/
+.venv/
 *.ninja
 *.sln
 *.nsln

@@ -11,17 +11,34 @@ Every script launched by `_rex.py` imports regis for things like diagnostics, fi
 | Released on | [PyPI](https://pypi.org/project/regis/) |
 
 ## How Rex uses it
-Rex never installs regis, it imports it from source:
-- `_rex.py` puts `pipeline/toolchain/rexpy` at the front of `sys.path` and of the `PYTHONPATH` environment variable, so every script it launches uses the same source.
-- The git hooks (`pipeline/scripts/git/hooks`) and the post build script (`source/post_build.py`) aren't launched by `_rex.py`, so they put `pipeline/toolchain/rexpy` on `sys.path` themselves. The hooks share this code through `hook_utils.py`, which setup copies into `.git/hooks` together with the hooks.
+All python scripts of the pipeline run in a python virtual environment in the root of the repository, `.venv`.
+`py _rex.py setup` creates it and installs regis in it from source, in editable mode (`pip install --editable pipeline/toolchain/rexpy`):
+- Editable means regis isn't copied into the virtual environment, it points to its source code. Changing regis is like changing any other code in Rex: edit it and the next command you run uses it.
+- pip also installs everything regis depends on, as listed in its `pyproject.toml`, in the virtual environment. Nothing is installed in your global python.
 
-The setup only installs the python packages regis depends on, as listed in its `pyproject.toml`. pip checks them on every run of `_rex.py`, so a new dependency is picked up automatically.
+The virtual environment is used by everything that runs a script of the pipeline:
+- `_rex.py` itself only uses the python standard library, so it can be started with any python (`py _rex.py ...`). It runs every script it launches with the python of the virtual environment.
+- The git hooks (`pipeline/scripts/git/hooks`) are started by git with the first python it finds. They start themselves again with the python of the virtual environment, through `hook_utils.py`, which setup copies into `.git/hooks` together with the hooks.
+- The post build script (`source/post_build.py`) is launched by the build with the python of the virtual environment.
 
-Changing regis is like changing any other code in Rex: edit it and the next command you run uses it.
+To run a script of the pipeline on its own, use the python of the virtual environment, eg. `.venv\Scripts\python pipeline/scripts/source_tools.py`, or activate the virtual environment first (`.venv\Scripts\activate`).
+
+### Keeping the virtual environment up to date
+Setup only installs regis again when something changed: what's installed is written to `.venv/rex_install.json`, together with a hash of regis's `pyproject.toml`. A changed `pyproject.toml` (eg. a new dependency) installs regis again on the next setup, which runs after every pull through the post-merge hook.
+When the python the virtual environment was created with is uninstalled (eg. after upgrading python), the virtual environment doesn't work anymore and setup creates it again.
+
+To start from scratch, delete `.venv` and run `py _rex.py setup`.
+
+### IDEs
+Most IDEs (eg. VS Code and PyCharm) pick up a `.venv` in the root of the workspace automatically. If not, select `.venv\Scripts\python.exe` as the python interpreter.
+The scripts in `pipeline/scripts` also import each other (eg. `import source_tools`). Python finds those because they sit next to the script that's running, an IDE doesn't know that. Add `pipeline/scripts` to the IDE's extra paths, eg. for VS Code:
+```json
+"python.analysis.extraPaths": ["pipeline/scripts"]
+```
 
 ## Projects outside of Rex
 Projects that are exported from Rex (eg. the [Rex Standard Library](../rex_std.md)) don't have the source code of regis.
-Their `_rex.py` installs the released version from PyPI instead, the version is stored in their `pipeline/config/dependencies.json`. That file is written by the export.
+Their `_rex.py` installs the released version from PyPI in their virtual environment instead, the version is stored in their `pipeline/config/dependencies.json`. That file is written by the export.
 
 ## Export
 On export, the version in `pyproject.toml` is set to the version that's being released.

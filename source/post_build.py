@@ -1,12 +1,3 @@
-import os
-import sys
-
-# Prefer the rexpy sources that are part of this repository (pipeline/toolchain/rexpy) over an installed version.
-# This script is launched by the build directly, so it can't rely on _rex.py having set this up.
-_local_rexpy_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'pipeline', 'toolchain', 'rexpy')
-if os.path.isdir(os.path.join(_local_rexpy_path, 'regis')):
-  sys.path.insert(0, _local_rexpy_path)
-
 import regis.run_clang_tools
 import regis.diagnostics
 import argparse

@@ -497,7 +497,8 @@ public abstract class BasicCPPProject : Project
 
     postbuildCommandArguments += SetupClangTools(conf, target); ;
 
-    conf.EventPostBuild.Add($"py {postbuildCommandScriptPath}{postbuildCommandArguments}");
+    // post_build.py uses regis, so it needs to run with the python of the virtual environment that setup installed regis in.
+    conf.EventPostBuild.Add($"\"{Globals.VenvPython}\" {postbuildCommandScriptPath}{postbuildCommandArguments}");
   }
   // Set the foldername of the solution folder this project belongs to
   protected virtual void SetupSolutionFolder(RexConfiguration conf, RexTarget target)

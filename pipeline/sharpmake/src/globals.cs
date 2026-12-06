@@ -101,6 +101,16 @@ public class Globals
     }
   }
 
+  // The python of the virtual environment that setup creates in the root (see _rex.py).
+  // Python scripts that use regis need to run with it, as that's where regis is installed.
+  static public string VenvPython
+  {
+    get
+    {
+      return Path.Combine(root, ".venv", "Scripts", "python.exe");
+    }
+  }
+
   static public string ClangToolsProjectExtension
   {
     get
