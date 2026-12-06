@@ -71,47 +71,6 @@ py _rex.py setup
 py _rex.py setup -clean
 ```
 
-## Toolchain
-The tools the build pipeline is made of ([RexPy](toolchain/rexpy.md), [Ninja](toolchain/ninja.md) and [Sharpmake](toolchain/sharpmake.md)) live in the repository, in `pipeline/toolchain`, and are used from source. See [Toolchain](toolchain/toolchain.md).
-
-## Standalone repositories
-Some code lives in the Rex repository but is also released as its own repository, so it can be used outside of Rex:
-
-| Name | Path in Rex | Standalone repository |
-|---|---|---|
-| [rexpy](toolchain/rexpy.md) | `pipeline/toolchain/rexpy` | [RexPy](https://github.com/RisingLiberty/RexPy) |
-| [ninja](toolchain/ninja.md) | `pipeline/toolchain/ninja` | [ninja](https://github.com/RisingLiberty/ninja) |
-| [sharpmake](toolchain/sharpmake.md) | `pipeline/toolchain/sharpmake` | [Sharpmake](https://github.com/RisingLiberty/Sharpmake) |
-| [rex_std](rex_std.md) | `source/1_engine/rex_std` | [RexStl](https://github.com/RisingLiberty/RexStl) |
-
-They're described in [`export.json`](../../pipeline/config/export.json). `py _rex.py export -list` lists them.
-
-While developing Rex, all of them are used from source. Standalone repositories that depend on each other (eg. RexStl uses the toolchain) use released versions instead, never the source.
-
-Everything is released with the same version as Rex, which is stored in `rex.version`.
-
-### Exporting
-`py _rex.py export <name>` turns the code in Rex into a commit for its standalone repository.
-The standalone repository is cloned in `.rex/export/<name>`, its content is replaced with the code as it is in Rex and the result is committed.
-Only files tracked by git are exported. By default the export refuses to run when there are uncommitted changes, use `-allow-dirty` to export them anyway.
-
-- `-tag` tags the commit with `v<version>`.
-- `-push` pushes the commit (and tag). Without it, nothing leaves your machine, so you can review the export first.
-- `-version <version>` overrides the version from `rex.version`.
-- `-remote <url or path>` exports to a different repository than the one in `export.json`.
-
-Some of them get extra treatment on export, this is described on their own page: [RexPy](toolchain/rexpy.md#export), [Ninja](toolchain/ninja.md#export), [Sharpmake](toolchain/sharpmake.md#export) and the [Rex Standard Library](rex_std.md#standalone-repository).
-
-Releasing everything for a new version:
-```sh
-py _rex.py export all -tag
-# review the commits in .rex/export/*, then push them
-# create the GitHub releases for ninja and sharpmake with the archives in .rex/export/artifacts/v<version>
-# publish rexpy to PyPI from .rex/export/rexpy
-```
-
-Exporting only goes one way, from Rex to the standalone repository. An export replaces the content of the standalone repository, so a change made directly in it (eg. merging upstream ninja or sharpmake changes into the fork) is undone by the next export. Make those changes in Rex instead.
-
 ## Generation
 Rex Engine uses a custom [Sharpmake](https://github.com/RisingLiberty/Sharpmake) for its generation. 
 
