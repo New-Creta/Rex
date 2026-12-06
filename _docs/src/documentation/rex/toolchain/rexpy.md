@@ -38,13 +38,13 @@ The scripts in `pipeline/scripts` also import each other (eg. `import source_too
 
 ## Projects outside of Rex
 Projects that are exported from Rex (eg. the [Rex Standard Library](../rex_std.md)) don't have the source code of regis.
-Their `_rex.py` installs the released version from PyPI in their virtual environment instead, the version is stored in their `pipeline/config/dependencies.json`. That file is written by the export.
+Their `_rex.py` installs the released version from PyPI in their virtual environment instead, the version is stored in their `pipeline/config/dependencies.json`. That file is part of the project's own repository, it's updated by hand when the project needs a newer rexpy.
 
 ## Export
 On export, the version in `pyproject.toml` is set to the version that's being released.
 Unlike ninja and sharpmake there's no release archive: rexpy is released by publishing it to PyPI.
 
-Exporting rexpy with the version in `rex.version`:
+Exporting the next version of rexpy (see [Versions](toolchain.md#versions)):
 ```sh
 py _rex.py export rexpy -tag
 ```
@@ -71,11 +71,11 @@ To skip the review and push the commit and tag right away, export with `-push`. 
 ```sh
 py _rex.py export rexpy -tag -push
 ```
-Don't run the export a second time to push a reviewed export: the tag already exists, so `-tag` fails.
+Don't run the export a second time to push a reviewed export: its tag already exists, so the export would create the next version instead.
 
 Other options:
 ```sh
-# export a specific version instead of the one in rex.version
+# export a specific version instead of the next one
 py _rex.py export rexpy -version 1.0.0 -tag
 
 # export to a different repository, eg. a local clone or another fork, to try out an export

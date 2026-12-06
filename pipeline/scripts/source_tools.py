@@ -1,14 +1,11 @@
 # This script builds the tools that Rex keeps in source form (eg. ninja and sharpmake).
-# Which tools these are is described by the "build_from_source" entries in pipeline/config/export.json.
+# Which tools these are is described in pipeline/config/source_tools.json.
 # The setup script calls this after the compilers and libraries are installed,
 # as building some of these tools (eg. ninja) requires a C++ compiler.
 #
 # The paths of the built executables are added to the tool paths cache (~/.rex/tools/tool_paths.json),
 # the same cache that is used for tools that are downloaded, so the rest of the pipeline
 # doesn't need to know if a tool was downloaded or built from source.
-#
-# Projects exported from Rex (eg. rex_std) don't have export.json,
-# their tools are downloaded like any other tool. In that case this script doesn't do anything.
 
 import os
 import sys
@@ -29,24 +26,21 @@ libs_install_dir = os.path.join(intermediate_dir, settings['libs_folder'])
 tool_paths_filepath = os.path.join(tools_install_dir, 'tool_paths.json')
 lib_paths_filepath = os.path.join(libs_install_dir, 'lib_paths.json')
 source_builds_dir = os.path.join(tools_install_dir, 'from_source')
-export_config_filepath = os.path.join(root, 'pipeline', 'config', 'export.json')
+config_filepath = os.path.join(root, 'pipeline', 'config', 'source_tools.json')
 
 def _exe_extension():
   return '.exe' if regis.util.is_windows() else ''
 
 def source_tools():
   """Return the tools that need to be built from source, keyed by name."""
-  # Projects exported from Rex don't have an export config, they don't build any tools from source
-  # therefore we can't enforce that an export file exists
-  config = regis.rex_json.load_file(export_config_filepath, default={})
+  # Projects exported from Rex don't have this config as they don't build any tools from source
+  config = regis.rex_json.load_file(config_filepath, default={})
   tools = {}
-  for name, project in config.get('projects', {}).items():
-    if 'build_from_source' not in project:
+  for name, tool in config.get('tools', {}).items():
+    if not os.path.isdir(os.path.normpath(os.path.join(root, tool['path']))):
+      regis.diagnostics.log_warn(f'{name} should be built from source, but its source is not found at "{tool["path"]}"')
       continue
-    if not os.path.isdir(os.path.normpath(os.path.join(root, project['path']))):
-      regis.diagnostics.log_warn(f'{name} should be built from source, but its source is not found at "{project["path"]}"')
-      continue
-    tools[name] = project
+    tools[name] = tool
   return tools
 
 def _build_env():
@@ -61,8 +55,17 @@ def _build_env():
   return env
 
 def _compiler_env():
-  """Environment that has the C++ compiler installed by the setup in its path."""
+  """Environment that has the C++ compiler installed by the setup in its path.
+
+  Tools like ninja are built by their own build scripts (eg. ninja's configure.py), which simply run 'cl' by name.
+  They expect to be run from a "Developer Command Prompt" for Visual Studio, where vcvarsall.bat has set up
+  the environment variables the compiler and linker need. This recreates the part of that environment
+  those build scripts rely on, using the compiler and libraries the setup installed, instead of
+  requiring a developer command prompt.
+  See https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line"""
   env = _build_env()
+
+  # Other platforms use the compiler that's on the PATH, which needs no extra environment variables.
   if not regis.util.is_windows():
     return env
 
@@ -74,9 +77,25 @@ def _compiler_env():
     regis.diagnostics.log_err('msvc compiler not found, it is needed to build tools from source. Please run the setup.')
     return None
 
+  # PATH: lets the build scripts find 'cl' by name.
+  # The linker (link.exe) lives in the same folder as cl.exe (eg. VC/Tools/MSVC/<version>/bin/Hostx64/x64),
+  # and cl.exe starts it itself when linking, so this one folder covers both.
   env['PATH'] = os.path.dirname(compiler) + os.pathsep + env.get('PATH', '')
+
+  # INCLUDE: the folders the compiler searches for headers included with <...>, after the ones passed with /I.
+  # This is documented behaviour of cl.exe: https://learn.microsoft.com/en-us/cpp/build/reference/cl-environment-variables
+  # It needs both the MSVC headers (C++ standard library) and the Windows SDK headers
+  # (ucrt for the C runtime, um/shared for the Windows API), as copied into the libs folder by the setup.
+  # Like PATH, it's a ';' separated list.
   env['INCLUDE'] = ';'.join(lib_paths.get('msvc_includes', []) + lib_paths.get('windows_sdk_includes', []))
+
+  # LIB: the folders the linker searches for libraries (eg. kernel32.lib, the C runtime), after the ones passed with /LIBPATH.
+  # This is documented behaviour of link.exe, see "LINK environment variables" in https://learn.microsoft.com/en-us/cpp/build/reference/linking?view=msvc-180#link-environment-variables
+  # Like INCLUDE, it needs the libraries of both MSVC and the Windows SDK, for the x64 architecture.
   env['LIB'] = ';'.join(lib_paths.get('msvc_libs', []) + lib_paths.get('windows_sdk_lib', []))
+
+  # vcvarsall.bat also sets LIBPATH (used to resolve #using and WinRT metadata) and the Windows SDK tools
+  # (eg. rc.exe, mt.exe) in PATH. The tools built from source don't need them, so they're not set here.
   return env
 
 def _run(cmd : list[str], cwd : str, env : dict):
@@ -85,14 +104,16 @@ def _run(cmd : list[str], cwd : str, env : dict):
   return proc.returncode
 
 ###############################################################################
-# ninja
+# kind: ninja_bootstrap
+# Ninja's own bootstrap procedure (configure.py --bootstrap). This is specific to ninja,
+# no other tool builds this way.
 ###############################################################################
 
-def _ninja_build_dir(name : str):
+def _ninja_bootstrap_build_dir(name : str):
   return os.path.join(source_builds_dir, name)
 
-def _ninja_output(name : str, project : dict):
-  return os.path.join(_ninja_build_dir(name), project['build_from_source']['executable'] + _exe_extension())
+def _ninja_bootstrap_output(name : str, tool : dict):
+  return os.path.join(_ninja_bootstrap_build_dir(name), tool['executable'] + _exe_extension())
 
 def _ninja_configured_source_dir(build_dir : str):
   """The source directory the build directory was configured for, as written in its build.ninja by configure.py"""
@@ -105,16 +126,16 @@ def _ninja_configured_source_dir(build_dir : str):
         return line[len('root = '):].strip()
   return None
 
-def _build_ninja(name : str, project : dict):
-  source_dir = os.path.normpath(os.path.join(root, project['path']))
-  build_dir = _ninja_build_dir(name)
+def _build_ninja_bootstrap(name : str, tool : dict):
+  source_dir = os.path.normpath(os.path.join(root, tool['path']))
+  build_dir = _ninja_bootstrap_build_dir(name)
   os.makedirs(build_dir, exist_ok=True)
 
   env = _compiler_env()
   if env is None:
     return None
 
-  output = _ninja_output(name, project)
+  output = _ninja_bootstrap_output(name, tool)
   bootstrap_exe = os.path.join(build_dir, f'ninja.bootstrap{_exe_extension()}')
   # The build directory is shared between branches, if the source moved (eg. a branch with a different layout), configure again.
   configured_source_dir = _ninja_configured_source_dir(build_dir)
@@ -133,44 +154,46 @@ def _build_ninja(name : str, project : dict):
 
   return output
 
-def _ninja_release_files(name : str, project : dict):
-  output = _ninja_output(name, project)
+def _ninja_bootstrap_release_files(name : str, tool : dict):
+  output = _ninja_bootstrap_output(name, tool)
   return os.path.dirname(output), [os.path.basename(output)]
 
 ###############################################################################
-# sharpmake
+# kind: dotnet
+# Builds a .NET project with 'dotnet build' (eg. sharpmake).
+# Settings: 'project' (the project file, relative to the tool's path), 'configuration' and 'framework'.
 ###############################################################################
 
-def _sharpmake_output_dir(name : str):
-  # Like ninja, sharpmake's binaries end up in the intermediate directory, outside of its source folder.
-  # Sharpmake's own project files still put their intermediate files (obj) in its "tmp" folder.
+def _dotnet_output_dir(name : str):
+  # The binaries end up in the intermediate directory, outside of the tool's source folder.
+  # Intermediate files (obj) still go wherever the tool's project files put them (eg. sharpmake's "tmp" folder).
   return os.path.join(source_builds_dir, name)
 
-def _sharpmake_output(name : str, project : dict):
-  return os.path.join(_sharpmake_output_dir(name), project['build_from_source']['executable'] + _exe_extension())
+def _dotnet_output(name : str, tool : dict):
+  return os.path.join(_dotnet_output_dir(name), tool['executable'] + _exe_extension())
 
-def _build_sharpmake(name : str, project : dict):
-  build_settings = project['build_from_source']
+def _build_dotnet(name : str, tool : dict):
   dotnet = shutil.which('dotnet')
   if not dotnet:
     regis.diagnostics.log_err(f'"dotnet" not found. The .NET SDK is required to build {name} from source. Please install it from https://dotnet.microsoft.com/download')
     return None
 
-  source_dir = os.path.normpath(os.path.join(root, project['path']))
-  output_dir = _sharpmake_output_dir(name)
-  # -o overrides the output path in sharpmake's project files, for every project that's built.
-  cmd = [dotnet, 'build', build_settings['project'], '-nologo', '-verbosity:minimal', '-c', build_settings['configuration'], '-f', build_settings['framework'], '-o', output_dir]
+  source_dir = os.path.normpath(os.path.join(root, tool['path']))
+  output_dir = _dotnet_output_dir(name)
+  # -o overrides the output path in the tool's project files, for every project that's built.
+  cmd = [dotnet, 'build', tool['project'], '-nologo', '-verbosity:minimal', '-c', tool['configuration'], '-f', tool['framework'], '-o', output_dir]
   result = _run(cmd, cwd=source_dir, env=_build_env())
 
-  output = _sharpmake_output(name, project)
+  output = _dotnet_output(name, tool)
   if result != 0 or not os.path.isfile(output):
     regis.diagnostics.log_err(f'failed to build {name} from source')
     return None
 
   return output
 
-def _sharpmake_release_files(name : str, project : dict):
-  output_dir = _sharpmake_output_dir(name)
+def _dotnet_release_files(name : str, tool : dict):
+  # A .NET tool needs all of its output (dlls, configs, ..), not just the executable
+  output_dir = _dotnet_output_dir(name)
   files = []
   for dirpath, dirnames, filenames in os.walk(output_dir):
     for filename in filenames:
@@ -181,14 +204,15 @@ def _sharpmake_release_files(name : str, project : dict):
 # interface
 ###############################################################################
 
+# A tool's 'kind' in source_tools.json is how it's built, not what it is.
 # kind -> (build function, release files function, expected output function)
 _builders = {
-  'ninja': (_build_ninja, _ninja_release_files, _ninja_output),
-  'sharpmake': (_build_sharpmake, _sharpmake_release_files, _sharpmake_output),
+  'ninja_bootstrap': (_build_ninja_bootstrap, _ninja_bootstrap_release_files, _ninja_bootstrap_output),
+  'dotnet': (_build_dotnet, _dotnet_release_files, _dotnet_output),
 }
 
-def _builder(project : dict):
-  kind = project['build_from_source']['kind']
+def _builder(tool : dict):
+  kind = tool['kind']
   if kind not in _builders:
     raise ValueError(f'unknown kind of tool to build from source: "{kind}"')
   return _builders[kind]
@@ -200,19 +224,19 @@ def build(name : str):
     regis.diagnostics.log_err(f'"{name}" is not a tool that is built from source')
     return None
 
-  project = tools[name]
+  tool = tools[name]
   with regis.task_raii_printing.TaskRaiiPrint(f'building {name} from source'):
-    build_func, _, _ = _builder(project)
-    return build_func(name, project)
+    build_func, _, _ = _builder(tool)
+    return build_func(name, tool)
 
 def release_files(name : str):
   """Build a tool from source and return the files that make up a release of it, as (root dir, [files relative to root dir])"""
   if build(name) is None:
     return None, []
 
-  project = source_tools()[name]
-  _, release_files_func, _ = _builder(project)
-  return release_files_func(name, project)
+  tool = source_tools()[name]
+  _, release_files_func, _ = _builder(tool)
+  return release_files_func(name, tool)
 
 def install():
   """Build all the tools from source and cache their paths. Returns True on success."""
@@ -223,14 +247,14 @@ def install():
   with regis.task_raii_printing.TaskRaiiPrint('building tools from source'):
     tool_paths = regis.rex_json.load_file(tool_paths_filepath, default={})
     success = True
-    for name, project in tools.items():
+    for name, tool in tools.items():
       path = build(name)
       if path is None:
         success = False
         continue
 
       regis.diagnostics.log_info(f'{name} built from source: {path}')
-      tool_paths[project['build_from_source']['config_name']] = path
+      tool_paths[tool['config_name']] = path
 
     os.makedirs(os.path.dirname(tool_paths_filepath), exist_ok=True)
     regis.rex_json.save_file(tool_paths_filepath, tool_paths)
@@ -241,11 +265,11 @@ def query():
   tools = source_tools()
   tool_paths = regis.rex_json.load_file(tool_paths_filepath, default={})
   res = True
-  for name, project in tools.items():
-    config_name = project['build_from_source']['config_name']
+  for name, tool in tools.items():
+    config_name = tool['config_name']
     path = tool_paths.get(config_name, '')
-    _, _, output_func = _builder(project)
-    expected_path = output_func(name, project)
+    _, _, output_func = _builder(tool)
+    expected_path = output_func(name, tool)
     built_from_source = path != '' and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(expected_path))
     if built_from_source and os.path.isfile(path):
       regis.diagnostics.log_no_color(f'{name} built from source at {path}')

@@ -4,8 +4,15 @@
 #
 # While developing Rex, every one of these projects is used from source.
 # Exporting creates a commit (and optionally a tag) in the standalone repository
-# that contains the project as it is in Rex, stamped with the Rex version.
-# Projects that depend on other exported projects get the released versions of those, not their source.
+# that contains the project as it is in Rex, stamped with the version that's released.
+#
+# Versions: every project is released as <rex major>.<rex minor>.<patch>, where the patch is counted per project:
+# one higher than the highest v<rex major>.<rex minor>.<patch> tag in its standalone repository (or 1 if there isn't one).
+#
+# Projects that depend on other exported projects (eg. rex_std depends on rexpy, ninja and sharpmake) use released versions of them.
+# Which versions is the responsibility of the project itself (eg. rex_std's own pipeline/config/required_tools.json),
+# export never changes them. Instead, projects can list tests (command lines) in export.json: after exporting, these run in a fresh
+# checkout of the export, using only the project's own dependencies. If they fail, nothing is pushed.
 #
 # Nothing is ever pushed unless -push is passed explicitly.
 # Standalone repositories are cloned into ~/.rex/export/<project>.
@@ -13,7 +20,6 @@
 import os
 import sys
 import re
-import json
 import shutil
 import fnmatch
 import zipfile
@@ -32,10 +38,7 @@ intermediate_dir = os.path.join(root, settings['intermediate_folder'])
 export_dir = os.path.join(intermediate_dir, 'export')
 config_filepath = os.path.join(root, 'pipeline', 'config', 'export.json')
 version_filepath = os.path.join(root, 'rex.version')
-
-# Files generated on export for projects that use the Rex build system.
-generated_required_tools_file = 'pipeline/config/required_tools.json'
-generated_dependencies_file = 'pipeline/config/dependencies.json'
+tests_dir = os.path.join(export_dir, 'tests')
 
 class ExportError(Exception):
   pass
@@ -45,11 +48,13 @@ class ExportError(Exception):
 ###############################################################################
 
 def _load_config():
-  if not os.path.isfile(config_filepath):
+  config = regis.rex_json.load_file(config_filepath, default=None)
+  if config is None:
     raise ExportError(f'export config not found at "{config_filepath}"')
-
-  with open(config_filepath) as f:
-    return json.load(f)
+  # rex_json logs the parse error and returns an empty dict when the file isn't valid json
+  if 'projects' not in config:
+    raise ExportError(f'export config at "{config_filepath}" is invalid, it needs a "projects" entry')
+  return config
 
 def _get_project(config : dict, name : str):
   projects = config['projects']
@@ -57,9 +62,25 @@ def _get_project(config : dict, name : str):
     raise ExportError(f'unknown project "{name}". Known projects: {", ".join(projects.keys())}')
   return projects[name]
 
-def _rex_version():
+def _rex_major_minor():
+  """The major and minor version of Rex, eg. '0.1' for rex.version 0.1.0. Rex's own patch isn't used by exported projects."""
   with open(version_filepath) as f:
-    return f.readline().strip()
+    version = f.readline().strip()
+
+  parts = version.split('.')
+  if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
+    raise ExportError(f'"{version}" in {version_filepath} is not a valid version, expected <major>.<minor>.<patch>')
+  return f'{parts[0]}.{parts[1]}'
+
+def _next_version(repo : str):
+  """The next version to release from the export repository: <rex major>.<rex minor>.<highest patch + 1>"""
+  major_minor = _rex_major_minor()
+  highest_patch = 0
+  for tag in _git(['tag', '--list', f'v{major_minor}.*'], cwd=repo).splitlines():
+    match = re.fullmatch(rf'v{re.escape(major_minor)}\.(\d+)', tag.strip())
+    if match:
+      highest_patch = max(highest_patch, int(match.group(1)))
+  return f'{major_minor}.{highest_patch + 1}'
 
 def _git(args : list[str], cwd : str, check = True, capture = True):
   """Run git and return its stdout as text."""
@@ -109,9 +130,41 @@ def _build_system_files(config : dict):
   files = _tracked_files('.')
   return [f for f in files if _matches_any(f, build_system['files']) and not _matches_any(f, build_system['exclude'])]
 
-def _uncommitted_changes(paths : list[str]):
+def _check_uncommitted_changes(name : str, project : dict, config : dict, allow_dirty : bool):
+  """Make sure what's exported is committed in Rex, so every export can be traced back to a Rex commit.
+  Returns True if there are uncommitted changes (only possible with allow_dirty), raises an ExportError otherwise.
+
+  The export commit says which Rex commit it was exported from. If the exported files have changes that aren't
+  committed in Rex, that's not the full story anymore: the export contains changes that can't be found in Rex's history.
+  So by default those changes stop the export, -allow-dirty exports them anyway (and the export commit mentions it)."""
+
+  # The paths whose changes end up in the export, as git pathspecs (relative to the Rex root):
+  # - the project itself, always
+  # - for projects that use the build system, also _rex.py and the pipeline folder, as those are exported with it.
+  #   This is broader than the build system files in export.json (eg. pipeline/config/source_tools.json isn't exported),
+  #   but it's a simple, safe approximation: it can only stop an export too often, never let a change slip through.
+  paths = [project['path']]
+  if project.get('uses_build_system', False):
+    paths += ['_rex.py', 'pipeline']
+    # Other exported projects live inside the pipeline folder too (eg. pipeline/toolchain/ninja).
+    # They're never part of this export, so their changes are excluded with git's ':(exclude)<path>' pathspec magic.
+    paths += [f':(exclude){other["path"]}' for other_name, other in config['projects'].items() if other_name != name]
+
+  # 'git status --porcelain' prints one line per changed file under those paths ("XY <path>", X = staged, Y = not staged),
+  # covering modified, added, deleted and untracked files. No output means everything under them is committed.
   output = _git(['status', '--porcelain', '--'] + paths, cwd=root)
-  return [line for line in output.splitlines() if line.strip()]
+  changes = [line for line in output.splitlines() if line.strip()]
+  if len(changes) == 0:
+    return False
+
+  if not allow_dirty:
+    regis.diagnostics.log_err(f'{name} has uncommitted changes in Rex:')
+    for change in changes:
+      regis.diagnostics.log_err(f'  {change}')
+    raise ExportError('commit the changes first, or pass -allow-dirty to export them anyway')
+
+  regis.diagnostics.log_warn(f'exporting {name} with uncommitted changes')
+  return True
 
 def _prepare_export_repo(name : str, project : dict, remote : str):
   """Make sure ~/.rex/export/<name> is a clone of the standalone repository, up to date with the remote branch."""
@@ -151,32 +204,17 @@ def _prepare_export_repo(name : str, project : dict, remote : str):
 # export
 ###############################################################################
 
-def _deployed_tool_entry(dependency_name : str, dependency : dict, version : str):
-  if 'deployed_tool' not in dependency:
-    raise ExportError(f'project "{dependency_name}" is used as a tool dependency, but has no "deployed_tool" entry')
+def _check_source_tool(name : str, project : dict):
+  """Make sure a project and the tool it's built as (see source_tools.json) agree with each other.
+  Building a tool from source and exporting it are configured separately, so they can drift apart."""
+  tool = source_tools.source_tools().get(name)
+  if tool is None:
+    if 'release_archive' in project:
+      raise ExportError(f'{name} has a release archive, but it isn\'t a tool that\'s built from source. Add it to {source_tools.config_filepath}')
+    return
 
-  entry = {}
-  for key, value in dependency['deployed_tool'].items():
-    # only {version} is filled in here, the other placeholders are filled in by regis when downloading
-    entry[key] = value.replace('{version}', version) if isinstance(value, str) else value
-  return entry
-
-def _generate_build_system_files(config : dict, project : dict, version : str):
-  """Generate the files that make a project use released versions of its dependencies."""
-  generated = {}
-
-  # The required tools are the ones from Rex, plus the deployed versions of the tools that rex builds from source
-  required_tools = regis.rex_json.load_file(os.path.join(root, 'pipeline', 'config', 'required_tools.json'))
-  dependencies = {}
-  for dependency_name in project.get('dependencies', []):
-    dependency = _get_project(config, dependency_name)
-    dependencies[dependency_name] = version
-    if 'build_from_source' in dependency:
-      required_tools[dependency_name] = _deployed_tool_entry(dependency_name, dependency, version)
-
-  generated[generated_required_tools_file] = json.dumps(required_tools, indent=2) + '\n'
-  generated[generated_dependencies_file] = json.dumps(dependencies, indent=2) + '\n'
-  return generated
+  if os.path.normpath(tool['path']) != os.path.normpath(project['path']):
+    raise ExportError(f'{name} is at "{project["path"]}" in {config_filepath}, but at "{tool["path"]}" in {source_tools.config_filepath}')
 
 def _apply_version_stamps(repo : str, project : dict, version : str):
   for stamp in project.get('version_stamps', []):
@@ -195,7 +233,6 @@ def _create_release_archive(name : str, project : dict, version : str):
     return None
 
   archive = project['release_archive']
-  deployed = project['deployed_tool']
   artifacts_dir = os.path.join(export_dir, 'artifacts', f'v{version}')
   os.makedirs(artifacts_dir, exist_ok=True)
 
@@ -203,12 +240,12 @@ def _create_release_archive(name : str, project : dict, version : str):
   if files_root is None:
     raise ExportError(f'failed to build {name} from source, can\'t create its release archive')
 
-  # regis extracts the archive in its tools directory and looks for the executable in "<path>/"
-  # so every file is put under that folder in the archive
+  # regis extracts the archive in its tools directory and looks for the executable in the "path" of the tool's
+  # entry in required_tools.json. Every file is put under that folder in the archive, so that path needs to match it.
   zip_path = os.path.join(artifacts_dir, f'{archive["archive_name"]}.zip')
   with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zip:
     for file in files:
-      zip.write(os.path.join(files_root, file), f'{deployed["path"]}/{file}')
+      zip.write(os.path.join(files_root, file), f'{archive["folder"]}/{file}')
 
   # regis downloads archives in parts (<name>.zip.001, <name>.zip.002, ..) and concatenates them
   if archive['num_zip_files'] != 1:
@@ -219,7 +256,7 @@ def _create_release_archive(name : str, project : dict, version : str):
   os.rename(zip_path, part_path)
   return part_path
 
-def _write_export(repo : str, project : dict, files : dict[str, str], generated : dict[str, str], version : str):
+def _write_export(repo : str, project : dict, files : dict[str, str], version : str):
   """Replace the content of the standalone repository with the exported files and stage the result."""
   # Untracked and ignored files in the export repository are left alone.
   for file in _git(['ls-files', '-z'], cwd=repo).split('\0'):
@@ -231,25 +268,88 @@ def _write_export(repo : str, project : dict, files : dict[str, str], generated 
     os.makedirs(os.path.dirname(dst_path), exist_ok=True)
     shutil.copyfile(src, dst_path)
 
-  exported_files = list(files.keys())
-  for file, content in generated.items():
-    dst_path = os.path.join(repo, file)
-    os.makedirs(os.path.dirname(dst_path), exist_ok=True)
-    with open(dst_path, 'w', newline='\n') as f:
-      f.write(content)
-    if file not in exported_files:
-      exported_files.append(file)
-
   _apply_version_stamps(repo, project, version)
 
   # stage everything: deletions, and every exported file, even if it's matched by a .gitignore
   _git(['add', '--all'], cwd=repo)
-  _git_add_files(repo, exported_files)
+  _git_add_files(repo, list(files.keys()))
+
+def _test_export(name : str, project : dict, repo : str):
+  """Run the project's tests (see 'tests' in export.json) on the commit that was just created in the export repository.
+
+  In short: this copies the commit to a separate folder (.rex/export/tests/<name>) and runs the tests there.
+  It's done with git rather than a plain copy of the export repository, and with more steps than a fresh clone, because of 2 goals:
+  1. Only what's in the commit is tested. The export repository can contain files that aren't part of the commit
+     (ignored files, leftovers of earlier exports). Tests could pass because of those, while someone cloning the
+     released repository doesn't have them. Checking out the commit with git puts exactly its files on disk.
+  2. The project's setup is reused between exports. Eg. rex_std's setup downloads compilers, the Windows SDK, ... into
+     .rex and creates a .venv, which takes a long time. So the test folder isn't deleted and recreated on every export,
+     it's updated to the new commit, keeping the ignored files the setup created.
+
+  Not done with 'git worktree' (which checks out a commit of the same repository in another folder, without a clone):
+  a worktree shares its hooks with the export repository, so the project's setup would install its hooks there,
+  and they'd run whenever export commits in it."""
+  commands = project.get('tests', [])
+  if len(commands) == 0:
+    return
+
+  test_repo = os.path.join(tests_dir, name)
+
+  # 'HEAD' is the commit that's checked out in the export repository: the export commit that was just created.
+  # rev-parse turns that name into the commit's id. The commands below run in the test repository, where 'HEAD' means
+  # something else, the id tells it exactly which commit to test.
+  commit = _git(['rev-parse', 'HEAD'], cwd=repo).strip()
+
+  # Hooks are disabled for the git commands that update the test repository, by pointing git to a hooks folder that doesn't exist.
+  # Because the test repository is reused (goal 2), it has the project's own hooks installed by its setup from a previous run.
+  # Its post-checkout hook would run the setup and generate on checkout, before the tests start and outside of their error handling.
+  # The tests run those themselves.
+  no_hooks = ['-c', f'core.hooksPath={os.path.join(test_repo, ".git", "no_hooks")}']
+
+  # Only the first time: clone the export repository (a local path works as a remote, just like a url).
+  # --no-checkout because the right commit is checked out below anyway.
+  if not os.path.isdir(os.path.join(test_repo, '.git')):
+    os.makedirs(tests_dir, exist_ok=True)
+    _git(no_hooks + ['clone', '--no-checkout', repo, test_repo], cwd=tests_dir)
+
+  # The export repository is 'origin' of the test repository. When the test repository is reused, it doesn't have
+  # the new export commit yet, it only exists in the export repository. Fetching copies it in.
+  _git(no_hooks + ['fetch', '-q', 'origin'], cwd=test_repo)
+
+  # Put exactly the files of the export commit on disk (goal 1).
+  # --detach: check out the commit itself, not a branch. The test repository only needs "the commit to test", no branch to keep up to date.
+  # --force: overwrite changes the previous test run made to files that are part of the commit, so the tests start from the committed version.
+  _git(no_hooks + ['checkout', '-q', '--force', '--detach', commit], cwd=test_repo)
+
+  # Delete files that aren't part of the commit and aren't ignored (-f: force, -d: folders too). Eg. files a previous test run created,
+  # or files of a previous export that were removed since (goal 1).
+  # Ignored files are kept on purpose (that would need -x): that's what keeps the .rex tools and .venv of the setup (goal 2).
+  # clean never runs hooks, so no_hooks isn't needed.
+  _git(['clean', '-q', '-fd'], cwd=test_repo)
+
+  # Every test is a command line, run in the root of the test checkout exactly like it would be typed in a terminal.
+  # Rex's own python virtual environment is removed from the environment, so the export only uses its own (eg. 'py' would otherwise pick Rex's).
+  env = _environment_without_rex_venv()
+  for command in commands:
+    regis.diagnostics.log_info(f'testing the export of {name}: {command} (in {test_repo})')
+    result = subprocess.run(command, shell=True, cwd=test_repo, env=env).returncode
+    if result != 0:
+      raise ExportError(f'testing the export of {name} failed at "{command}" (in {test_repo}). Nothing was tagged or pushed.\n'
+                        f'If it needs newer versions of its dependencies, release those first and update the versions in {name} itself.')
+  regis.diagnostics.log_info(f'the export of {name} passed its tests')
+
+def _environment_without_rex_venv():
+  """The current environment, minus Rex's python virtual environment (as set by activating it)."""
+  env = os.environ.copy()
+  env.pop('VIRTUAL_ENV', None)
+  rex_venv = os.path.normcase(os.path.join(root, '.venv'))
+  paths = env.get('PATH', '').split(os.pathsep)
+  env['PATH'] = os.pathsep.join(p for p in paths if not os.path.normcase(os.path.abspath(p)).startswith(rex_venv)) if paths != [''] else ''
+  return env
 
 def export(name : str, version : str, remote : str, allow_dirty : bool, tag : bool, push : bool):
   config = _load_config()
   project = _get_project(config, name)
-  version = version or _rex_version()
   remote = remote or project['remote']
   uses_build_system = project.get('uses_build_system', False)
 
@@ -267,26 +367,21 @@ def export(name : str, version : str, remote : str, allow_dirty : bool, tag : bo
   if len(files) == 0:
     raise ExportError(f'no files found for project "{name}" at "{project["path"]}"')
 
-  # Other projects can live inside the build system folder (eg. pipeline/toolchain), their changes don't affect this export.
-  other_projects = [f':(exclude){other["path"]}' for other_name, other in config['projects'].items() if other_name != name]
-  changes = _uncommitted_changes([project['path']] + (['_rex.py', 'pipeline'] + other_projects if uses_build_system else []))
-  if changes:
-    if not allow_dirty:
-      regis.diagnostics.log_err(f'{name} has uncommitted changes in Rex:')
-      for change in changes:
-        regis.diagnostics.log_err(f'  {change}')
-      raise ExportError('commit the changes first, or pass -allow-dirty to export them anyway')
-    regis.diagnostics.log_warn(f'exporting {name} with uncommitted changes')
+  # Checked before anything is written, so a misconfiguration doesn't leave a half finished export behind
+  _check_source_tool(name, project)
+
+  has_uncommitted_changes = _check_uncommitted_changes(name, project, config, allow_dirty)
 
   repo = _prepare_export_repo(name, project, remote)
 
+  # The version depends on the tags in the standalone repository, so it's only known once it's up to date
+  version = version or _next_version(repo)
   tag_name = f'v{version}'
   if tag and _git(['tag', '--list', tag_name], cwd=repo).strip():
-    raise ExportError(f'tag {tag_name} already exists in the {name} repository. Bump rex.version or pass -version.')
+    raise ExportError(f'tag {tag_name} already exists in the {name} repository. Pass a different -version.')
 
-  generated = _generate_build_system_files(config, project, version) if uses_build_system else {}
   try:
-    _write_export(repo, project, files, generated, version)
+    _write_export(repo, project, files, version)
   except Exception:
     # leave the export repository as we found it
     _git(['reset', '-q', '--hard', 'HEAD'], cwd=repo, check=False)
@@ -294,7 +389,7 @@ def export(name : str, version : str, remote : str, allow_dirty : bool, tag : bo
     raise
 
   rex_commit = _git(['rev-parse', '--short', 'HEAD'], cwd=root).strip()
-  dirty_suffix = ' (with uncommitted changes)' if changes else ''
+  dirty_suffix = ' (with uncommitted changes)' if has_uncommitted_changes else ''
   has_changes = subprocess.run(['git', 'diff', '--cached', '--quiet'], cwd=repo).returncode != 0
   if has_changes:
     message = f'Release v{version}\n\nExported from Rex {rex_commit}{dirty_suffix}.'
@@ -302,6 +397,10 @@ def export(name : str, version : str, remote : str, allow_dirty : bool, tag : bo
     regis.diagnostics.log_info(f'created commit in {repo}')
   else:
     regis.diagnostics.log_info(f'{name} is already up to date in {repo}, no commit created')
+
+  # Tested before tagging and pushing, so a failing export is never released.
+  # The commit stays in the export repository (unpushed), so it can be investigated.
+  _test_export(name, project, repo)
 
   if tag:
     _git(['tag', '-a', tag_name, '-m', f'{name} {tag_name} (Rex {rex_commit})'], cwd=repo)
@@ -323,7 +422,6 @@ def export(name : str, version : str, remote : str, allow_dirty : bool, tag : bo
 
   if archive:
     regis.diagnostics.log_info(f'attach "{os.path.basename(archive)}" to the {tag_name} release of {remote}')
-    regis.diagnostics.log_info(f'projects that depend on {name} download it from: {project["deployed_tool"]["url"].replace("{version}", version)}')
 
   return 0
 
@@ -333,19 +431,18 @@ def export(name : str, version : str, remote : str, allow_dirty : bool, tag : bo
 
 def list_projects():
   config = _load_config()
-  version = _rex_version()
   for name, project in config['projects'].items():
     present = os.path.isdir(os.path.join(root, project['path']))
     status = 'present' if present else 'missing'
-    deps = ', '.join(project.get('dependencies', [])) or '-'
-    regis.diagnostics.log_no_color(f'{name:<10} v{version}  {project["path"]:<30} ({status})  depends on: {deps}  remote: {project["remote"]}')
+    tests = 'true' if project.get('tests', []) else 'false'
+    regis.diagnostics.log_no_color(f'{name:<10} {project["path"]:<30} ({status})  tests: {tests}  remote: {project["remote"]}')
   return 0
 
 def main():
   parser = argparse.ArgumentParser(description='Export a project of Rex to its standalone repository (~/.rex/export/<project>).')
   parser.add_argument('project', nargs='?', help='name of the project to export, or "all"')
   parser.add_argument('-list', action='store_true', help='list the projects that can be exported and exit')
-  parser.add_argument('-version', default=None, help='version to release, defaults to the version in rex.version')
+  parser.add_argument('-version', default=None, help='version to release, defaults to <rex major>.<rex minor>.<next patch of the project>')
   parser.add_argument('-remote', default=None, help='url or path of the standalone repository, defaults to the one in export.json')
   parser.add_argument('-allow-dirty', action='store_true', help='export even if the project has uncommitted changes in Rex')
   parser.add_argument('-tag', action='store_true', help='tag the export commit with v<version>')

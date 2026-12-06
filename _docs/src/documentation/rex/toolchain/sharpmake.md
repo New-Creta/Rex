@@ -20,7 +20,7 @@ To build it on its own:
 ```
 
 This runs `dotnet build` on `Sharpmake.Application/Sharpmake.Application.csproj`, in release, for .NET Framework 4.7.2 (`net472`).
-The build settings (project, configuration and framework) are stored in the `build_from_source` entry of sharpmake in `pipeline/config/export.json`.
+The build settings (project, configuration and framework) are stored in sharpmake's entry in `pipeline/config/source_tools.json`.
 
 Like [ninja](ninja.md), the binaries are put outside of the source folder, in `.rex/tools/from_source/sharpmake`. This is done by passing `-o` to `dotnet build`, which overrides the output paths in sharpmake's project files.
 Sharpmake's project files still put their intermediate files in its own `tmp` folder (`pipeline/toolchain/sharpmake/tmp`), which is ignored by git. Those are kept so builds stay incremental.
@@ -29,7 +29,7 @@ Sharpmake's project files still put their intermediate files in its own `tmp` fo
 On export, sharpmake is built from source and zipped in the format regis expects when it downloads a tool: `.rex/export/artifacts/v<version>/Sharpmake.zip.001`.
 Attach this file to the GitHub release of that version, projects outside of Rex download sharpmake from there.
 
-Exporting sharpmake with the version in `rex.version`:
+Exporting the next version of sharpmake (see [Versions](toolchain.md#versions)):
 ```sh
 py _rex.py export sharpmake -tag
 ```
@@ -48,11 +48,11 @@ To skip the review and push right away, export with `-push`:
 ```sh
 py _rex.py export sharpmake -tag -push
 ```
-Don't run the export a second time to push a reviewed export: the tag already exists, so `-tag` fails.
+Don't run the export a second time to push a reviewed export: its tag already exists, so the export would create the next version instead.
 
 Other options:
 ```sh
-# export a specific version instead of the one in rex.version
+# export a specific version instead of the next one
 py _rex.py export sharpmake -version 1.0.0 -tag
 
 # export to a different repository, eg. a local clone or another fork, to try out an export

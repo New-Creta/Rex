@@ -29,7 +29,7 @@ The build folder remembers where the source code was when it was configured. Whe
 On export, ninja is built from source and zipped in the format regis expects when it downloads a tool: `.rex/export/artifacts/v<version>/Ninja.zip.001`.
 Attach this file to the GitHub release of that version, projects outside of Rex download ninja from there.
 
-Exporting ninja with the version in `rex.version`:
+Exporting the next version of ninja (see [Versions](toolchain.md#versions)):
 ```sh
 py _rex.py export ninja -tag
 ```
@@ -48,11 +48,11 @@ To skip the review and push right away, export with `-push`:
 ```sh
 py _rex.py export ninja -tag -push
 ```
-Don't run the export a second time to push a reviewed export: the tag already exists, so `-tag` fails.
+Don't run the export a second time to push a reviewed export: its tag already exists, so the export would create the next version instead.
 
 Other options:
 ```sh
-# export a specific version instead of the one in rex.version
+# export a specific version instead of the next one
 py _rex.py export ninja -version 1.0.0 -tag
 
 # export to a different repository, eg. a local clone or another fork, to try out an export

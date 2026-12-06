@@ -1,10 +1,13 @@
 {
   "_comment": [
     "The projects whose source lives inside the Rex repository but that are also released as standalone repositories.",
-    "While developing Rex, every one of them is used straight from source (see pipeline/scripts/source_tools.py and _rex.py).",
     "Use 'py _rex.py export <project>' to produce a commit for its standalone repository.",
-    "Every project is released with the version stored in rex.version.",
-    "When a standalone project depends on another one of these projects, it uses the released version of it, never its source."
+    "Every project is released as <rex major>.<rex minor>.<patch>, the patch is counted per project (from the tags of its standalone repository).",
+    "A project with a 'release_archive' must be a tool in source_tools.json, its release archive is made of the binaries built from source.",
+    "Projects that depend on other projects in this file use released versions of them, never their source.",
+    "Which versions is the responsibility of the project itself (eg. rex_std's own pipeline/config/required_tools.json), export never changes them.",
+    "'tests' are command lines that run, in order, in the root of a fresh checkout of an export before it's tagged or pushed.",
+    "They run exactly like they would when typed in a terminal, so any command can be used. If one fails, the export isn't tagged or pushed."
   ],
 
   "build_system": {
@@ -41,23 +44,11 @@
       "path": "pipeline/toolchain/ninja",
       "remote": "https://github.com/RisingLiberty/ninja.git",
       "branch": "master",
-      "build_from_source": {
-        "kind": "ninja",
-        "config_name": "ninja_path",
-        "executable": "ninja"
-      },
       "release_archive": {
+        "_comment": "'folder' is the folder every file is put under in the archive. It needs to match the 'path' that projects using the archive give it in their required_tools.json.",
         "archive_name": "Ninja",
+        "folder": "Ninja",
         "num_zip_files": 1
-      },
-      "deployed_tool": {
-        "stem": "ninja",
-        "path": "Ninja",
-        "config_name": "ninja_path",
-        "archive_name": "Ninja",
-        "num_zip_files": 1,
-        "version": "ninja-v{version}",
-        "url": "https://github.com/RisingLiberty/ninja/releases/download/v{version}/{archive_name}.zip.{index:03d}"
       }
     },
 
@@ -65,26 +56,10 @@
       "path": "pipeline/toolchain/sharpmake",
       "remote": "https://github.com/RisingLiberty/Sharpmake.git",
       "branch": "rex_dev",
-      "build_from_source": {
-        "kind": "sharpmake",
-        "config_name": "sharpmake_path",
-        "executable": "Sharpmake.Application",
-        "project": "Sharpmake.Application/Sharpmake.Application.csproj",
-        "configuration": "Release",
-        "framework": "net472"
-      },
       "release_archive": {
         "archive_name": "Sharpmake",
+        "folder": "Sharpmake",
         "num_zip_files": 1
-      },
-      "deployed_tool": {
-        "stem": "sharpmake.application",
-        "path": "Sharpmake",
-        "config_name": "sharpmake_path",
-        "archive_name": "Sharpmake",
-        "num_zip_files": 1,
-        "version": "sharpmake-v{version}",
-        "url": "https://github.com/RisingLiberty/Sharpmake/releases/download/v{version}/{archive_name}.zip.{index:03d}"
       }
     },
 
@@ -93,7 +68,12 @@
       "remote": "https://github.com/RisingLiberty/RexStl.git",
       "branch": "main",
       "uses_build_system": true,
-      "dependencies": ["rexpy", "ninja", "sharpmake"]
+      "tests": [
+        "py _rex.py setup",
+        "py _rex.py generate",
+        "py _rex.py build",
+        "py _rex.py unit-test"
+      ]
     }
   }
 }
