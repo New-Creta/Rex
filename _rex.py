@@ -3,35 +3,36 @@
 # Running this file is the interface on how developers interact rex engine toolchain
 # This file allows you to setup, generate, build, run and test the engine.
 
-# It's possible rexpy is not installed yet when this file executes
-# Other than testing if its installed, we can't use regis at all in this script.
-
 # The rex workflow is the following:
 #                              +--> Run
-# Setup -> Generate -> Build --+ 
+# Setup -> Generate -> Build --+
 #                              +--> Test
+
+# All scripts of the pipeline run in a python virtual environment in the root of the repository (.venv).
+# Setup creates it and installs the python packages listed in pipeline/config/requirements.txt in it,
+# The most important one is rexpy (the regis python package), which every script of the pipeline uses.
+# Each repository says where its rexpy comes from in its own requirements.txt:
+# - Rex has the rexpy source code (pipeline/toolchain/rexpy), its requirements.txt contains '-e pipeline/toolchain/rexpy'.
+#   That installs it in editable mode, so changes to its source code are picked up without installing it again.
+# - Projects that are exported from rex (eg. rex standard library) don't have the rexpy source code.
+#   Their requirements.txt contains the released version they use, eg. 'regis==0.1.1'.
+#
+# This script itself only uses the python standard library, so it can be run with any python (eg. 'py _rex.py setup').
+# The scripts it launches always run with the python of the virtual environment.
 
 import os
 import argparse
 import sys
 import subprocess
-import importlib.metadata
+import json
+import hashlib
+import shutil
 
-# Check if we have regis installed.
-# If not, we limit the amount of user input possibilities later on.
-try:
-  rexpy_installed = True
-  import regis
-except:
-  rexpy_installed = False
-
-required_rexpy_version = "0.1.92"
-
-# all scripts are located in ~/_build/scripts path.
+# all scripts are located in ~/pipeline/scripts path.
 # to make it easier to call these scripts wherever we need them
 # we cache their paths here.
-root = os.path.dirname(__file__)
-scripts_path = os.path.join(root, '_build', 'scripts')
+root = os.path.dirname(os.path.abspath(__file__))
+scripts_path = os.path.join(root, 'pipeline', 'scripts')
 setup_script_path = os.path.join(scripts_path, 'setup.py')
 validate_script_path = os.path.join(scripts_path, 'validate.py')
 generate_script_path = os.path.join(scripts_path, 'generate.py')
@@ -41,6 +42,117 @@ unit_test_script_path = os.path.join(scripts_path, 'unit_test.py')
 auto_test_script_path = os.path.join(scripts_path, 'auto_test.py')
 fuzzy_test_script_path = os.path.join(scripts_path, 'fuzzy_test.py')
 code_analysis_script_path = os.path.join(scripts_path, 'code_analysis.py')
+export_script_path = os.path.join(scripts_path, 'export.py')
+
+requirements_path = os.path.join(root, 'pipeline', 'config', 'requirements.txt')
+# Only exists in Rex itself, which installs rexpy from source
+local_rexpy_pyproject_path = os.path.join(root, 'pipeline', 'toolchain', 'rexpy', 'pyproject.toml')
+
+venv_path = os.path.join(root, '.venv')
+venv_python_path = os.path.join(venv_path, 'Scripts', 'python.exe') if os.name == 'nt' else os.path.join(venv_path, 'bin', 'python')
+# Written once rexpy is installed in the virtual environment. It describes what was installed,
+# so the install is skipped when nothing changed (setup runs after every pull, through the post-merge hook).
+venv_install_stamp_path = os.path.join(venv_path, 'rex_install.json')
+
+def _file_hash(path : str):
+  with open(path, 'rb') as f:
+    return hashlib.sha256(f.read()).hexdigest()
+
+def _expected_install_stamp():
+  """What the install stamp looks like when the right packages are installed. None if there's no requirements.txt."""
+  if not os.path.isfile(requirements_path):
+    return None
+
+  # Any change to requirements.txt (eg. a newer rexpy version) installs the packages again
+  stamp = { 'requirements_hash': _file_hash(requirements_path) }
+  if os.path.isfile(local_rexpy_pyproject_path):
+    # When rexpy is installed from source, the packages it depends on are listed in its pyproject.toml.
+    # They need to be installed again when it changes (eg. a new dependency), even if requirements.txt didn't.
+    stamp['rexpy_pyproject_hash'] = _file_hash(local_rexpy_pyproject_path)
+
+  return stamp
+
+def _load_install_stamp():
+  if not os.path.isfile(venv_install_stamp_path):
+    return None
+
+  try:
+    with open(venv_install_stamp_path) as f:
+      return json.load(f)
+  except (OSError, ValueError):
+    return None
+
+def _venv_base_python_dir():
+  """The folder of the python the virtual environment was created with, as stored in its pyvenv.cfg"""
+  config_path = os.path.join(venv_path, 'pyvenv.cfg')
+  if not os.path.isfile(config_path):
+    return None
+
+  with open(config_path) as f:
+    for line in f:
+      key, separator, value = line.partition('=')
+      if separator and key.strip() == 'home':
+        return value.strip()
+
+  return None
+
+def _venv_exists():
+  """The virtual environment exists and the python it was created with is still installed.
+  When that python is uninstalled (eg. after upgrading python), the virtual environment doesn't work anymore."""
+  base_python_dir = _venv_base_python_dir()
+  return os.path.isfile(venv_python_path) and base_python_dir is not None and os.path.isdir(base_python_dir)
+
+def _running_in_venv():
+  """This script is run with the python of the virtual environment (eg. from an activated terminal or an IDE)."""
+  return os.path.normcase(os.path.realpath(sys.prefix)) == os.path.normcase(os.path.realpath(venv_path))
+
+def _is_rexpy_installed():
+  """The virtual environment exists and the right version of rexpy is installed in it."""
+  expected_stamp = _expected_install_stamp()
+  return _venv_exists() and expected_stamp is not None and _load_install_stamp() == expected_stamp
+
+def _create_venv():
+  """Create the virtual environment, replacing it if it no longer works."""
+  if os.path.exists(venv_path):
+    # Windows can't delete the python executable of the virtual environment while it's running.
+    if _running_in_venv():
+      print(f'Error: the python virtual environment at "{venv_path}" is broken, but it can\'t be recreated while running from it.')
+      print('Run the setup with a python that\'s not part of the virtual environment, eg. "py _rex.py setup".')
+      return 1
+
+    print(f'The python virtual environment at "{venv_path}" doesn\'t work anymore (the python it was created with is no longer installed), recreating it.')
+    shutil.rmtree(venv_path)
+
+  print(f'Creating python virtual environment at "{venv_path}"')
+  return subprocess.call([sys.executable, '-m', 'venv', venv_path])
+
+def _install_rexpy():
+  """Install the packages in requirements.txt (rexpy and everything it depends on) in the virtual environment, unless they're already installed."""
+  expected_stamp = _expected_install_stamp()
+  if expected_stamp is None:
+    print(f'Error: "{requirements_path}" not found, it lists the python packages to install (eg. rexpy).')
+    return 1
+
+  if _load_install_stamp() == expected_stamp:
+    return 0
+
+  print(f'Installing the python packages of "{requirements_path}" in the python virtual environment.')
+
+  # Remove the stamp first, so a failed install is retried by the next setup
+  if os.path.isfile(venv_install_stamp_path):
+    os.remove(venv_install_stamp_path)
+
+  # Run from the root, as pip resolves relative paths in a requirements file (eg. '-e pipeline/toolchain/rexpy')
+  # relative to the current folder, not to the requirements file.
+  res = subprocess.call([venv_python_path, '-m', 'pip', 'install', '--disable-pip-version-check', '--requirement', requirements_path], cwd=root)
+  if res != 0:
+    return res
+
+  with open(venv_install_stamp_path, 'w') as f:
+    json.dump(expected_stamp, f, indent=2)
+
+  return 0
+
 
 def _run_script(scriptPath : str, args : list[str]):
   """Run the script if it exists. Warn if it doesn't."""
@@ -52,10 +164,12 @@ def _run_script(scriptPath : str, args : list[str]):
     print(f'Error: script path "{abs_path}" doesn\'t exist.')
     print(f'This is possible if you\'re not running from the root of the repository')
     print(f'You\'re current working directory is: "{os.getcwd()}"')
-    return
-  
+    return 999
+
+  # Scripts always run with the python of the virtual environment,
+  # as that's where the setup installed regis and everything it depends on.
   script_args = []
-  script_args.append('python')
+  script_args.append(venv_python_path)
   script_args.append(scriptPath)
   script_args.extend(args)
   print(f'running: {" ".join(script_args)}')
@@ -71,36 +185,27 @@ def _exec_version():
   # This is a convenient way to query the engine version
   # from various different points without having to hardcode
   # it every time.
-  root = os.path.dirname(__file__)
   rex_version_filename = os.path.join(root, 'rex.version')
   with open(rex_version_filename) as f:
     version = f.readline()
     print(f'Rex Engine version: {version}')
 
-def _install_regis():
-  """Install the required version of regis. No checking gets performed"""
-  os.system(f"py -m pip install --upgrade \"regis=={required_rexpy_version}\"")
-
-def _correct_regis_installed():
-  """Verify if regis is installed and if it's installed, that it's the right version."""
-  if not rexpy_installed:
-    return False
-  
-  if not importlib.metadata.distribution("regis").version == required_rexpy_version:
-    return False
-  
-  return True
-
 def _exec_setup(argsToPassOn : list[str]):
-  """Install regis if needed. Execute the internal setup script afterwards."""
-  # As it's possible regis is not installed yet
-  # We need to make sure we install it first.
-  # After it's installed, we can call all other scripts
-  # including the internal setup script.
-  if not _correct_regis_installed():
-    _install_regis()
+  """Create the python virtual environment and install rexpy in it if needed. Execute the internal setup script afterwards."""
+  # The internal setup script uses regis, so the virtual environment
+  # with regis installed in it needs to exist before it can run.
+  if not _venv_exists():
+    res = _create_venv()
+    if res != 0:
+      print(f'Error: failed to create the python virtual environment. Error: {res}')
+      return res
 
-  # Now that we have regis installed, 
+  res = _install_rexpy()
+  if res != 0:
+    print(f'Error: failed to install rexpy. Error: {res}')
+    return res
+
+  # Now that we have regis installed,
   # We call the internal setup scripts
   return _run_script(setup_script_path, argsToPassOn)
 
@@ -136,6 +241,10 @@ def _exec_code_analysis(argsToPassOn : str):
   """Execute the internal code analysis script"""
   return _run_script(code_analysis_script_path, argsToPassOn)
 
+def _exec_export(argsToPassOn : str):
+  """Execute the internal export script"""
+  return _run_script(export_script_path, argsToPassOn)
+
 def main():
   # look into sub parsers
   parser = argparse.ArgumentParser()
@@ -144,18 +253,25 @@ def main():
 
   command_subparser.add_parser('setup', help='Perform the setup of the rex engine', add_help=False)
 
+  # Exporting only exists in the rex repository itself, not in projects exported from it.
+  can_export = os.path.isfile(export_script_path)
+  rexpy_installed = _is_rexpy_installed()
+
   if not rexpy_installed:
-    print("Warning: rexpy not installed. Only setup is possible.")
+    # No need to warn when running the setup, it's what fixes this
+    if sys.argv[1:2] != ['setup']:
+      print('Warning: the python virtual environment isn\'t set up or rexpy in it is out of date. Only setup is possible, run "py _rex.py setup".')
   else:
     command_subparser.add_parser("validate", help="Validate the setup of rex.", add_help=False)
     command_subparser.add_parser("generate", help="Generate the solution of rex engine", add_help=False)
     command_subparser.add_parser("build", help="Build the rex engine", add_help=False)
-    command_subparser.add_parser("launch", help="Launch a previous build project with the engine.", add_help=False)
+    command_subparser.add_parser("launch", help="Launch a previously build project with the engine.", add_help=False)
     command_subparser.add_parser("unit-test", help="Run unit tests on the engine and projects.", add_help=False)
     command_subparser.add_parser("auto-test", help="Run auto tests on the engine and projects.", add_help=False)
     command_subparser.add_parser("fuzzy-test", help="Run fuzzy tests on the engine and projects.", add_help=False)
     command_subparser.add_parser("code-analysis", help="Run code analysis on the engine and projects.", add_help=False)
-
+    if can_export:
+      command_subparser.add_parser("export", help="Export a project that's also released standalone (rexpy, sharpmake, ninja, rex_std) to its standalone repository. Use -list to list them.", add_help=False)
   args, unknown_args = parser.parse_known_args()
 
   # If only 1 argument is provided (the path to the module)
@@ -169,7 +285,7 @@ def main():
   if args.version:
     _exec_version()
     exit(0)
-  
+
   res = 0
   if args.command == 'setup':
     res = _exec_setup(unknown_args)
@@ -199,8 +315,11 @@ def main():
     if args.command == 'code-analysis':
       res = _exec_code_analysis(unknown_args)
 
+    if can_export:
+      if args.command == 'export':
+        res = _exec_export(unknown_args)
+
   sys.exit(res)
 
 if __name__ == "__main__":
   main()
-  

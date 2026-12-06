@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "regis"
+version = "0.1.93"
+authors = [
+  { name="Nick De Breuck", email="nick.debreuck@outlook.com" },
+]
+description = "python framework used by Rex Engine"
+readme = "README.md"
+requires-python = ">=3.9"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+  "requests", "termcolor>=2.2.0", "psutil", "filelock", "gitpython", "watchdog"
+]
+
+[project.urls]
+"Homepage" = "https://github.com/RisingLiberty/RexPy"
+"Bug Tracker" = "https://github.com/RisingLiberty/RexPy/issues"
