@@ -17,6 +17,9 @@ def __install(hooksPath):
 
     for hook in hooks:
         src = os.path.join(hooksPath, hook)
+        # Only copy files, eg. skip the __pycache__ folder python creates when a hook's helper module was imported
+        if not os.path.isfile(src):
+            continue
         dst = os.path.join(git_path, "hooks", hook)
         shutil.copy(src, dst)
 

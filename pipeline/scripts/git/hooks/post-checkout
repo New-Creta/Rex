@@ -1,19 +1,20 @@
 #!/usr/bin/env python                                                                    
 
-# Prefer the rexpy sources that are part of this repository (pipeline/toolchain/rexpy) over an installed version.
-# Git runs hooks from the root of the working tree.
-import os as _os, sys as _sys
-if _os.path.isdir(_os.path.join(_os.getcwd(), 'pipeline', 'toolchain', 'rexpy', 'regis')):
-  _sys.path.insert(0, _os.path.join(_os.getcwd(), 'pipeline', 'toolchain', 'rexpy'))
+import hook_utils
+hook_utils.use_local_rexpy()
+
+def print_no_regis_found():
+  print(f"*** REGIS IS NOT FOUND AS A MODULE. ***")
+  print(f"*** THIS IS POSSIBLE WHEN DOING THE VERY FIRST CHECKOUT ***")
+  print(f"*** PLEASE RUN _SETUP.PY LOCATED IN THE ROOT DIRECTORY. ***")
+  exit(0)
 
 import importlib.util
 try:
-    importlib.util.find_spec('regis')
+  if importlib.util.find_spec('regis') == None:
+    print_no_regis_found()
 except ImportError:
-    print(f"*** REGIS IS NOT FOUND AS A MODULE. ***")
-    print(f"*** THIS IS POSSIBLE WHEN DOING THE VERY FIRST CHECKOUT ***")
-    print(f"*** PLEASE RUN _SETUP.PY LOCATED IN THE ROOT DIRECTORY. ***")
-    exit(0)
+    print_no_regis_found()
 
 import os
 import regis.util
