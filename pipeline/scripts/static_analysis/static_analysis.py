@@ -11,7 +11,6 @@ source_root_folders = [
 
 exclude_folders = [
     '0_thirdparty',
-    'rex_std', # part of rex, but follows its own conventions as it's also a standalone repository (see pipeline/config/export.json)
     'catch2'
 ]
    
