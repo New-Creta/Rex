@@ -23,7 +23,7 @@ To setup Rex Engine after an initial clone from [github](https://github.com/New-
 First, it creates a python virtual environment in the root of the repository (`.venv`) and installs [`rexpy`](toolchain/rexpy.md) aka `regis` in it, together with everything regis depends on. Its source code is part of the repository (`pipeline/toolchain/rexpy`), it's installed from there in editable mode, so changes to it are picked up straight away. All scripts launched by `_rex.py`, the git hooks and the post build script run with the python of this virtual environment.
 After this, it'll call the actual setup script located in [`pipeline/scripts/setup.py`](../../pipeline/scripts/setup.py) which will continue setting up your machine for rex engine development.
 
-Projects exported from Rex (eg. the [Rex Standard Library](rex_std.md), see [Standalone repositories](#standalone-repositories)) don't have the source of rexpy. Their `_rex.py` installs the released version of rexpy that's written in their `pipeline/config/dependencies.json` in their virtual environment instead.
+Projects exported from Rex (eg. the [Rex Standard Library](rex_std.md), see [Standalone repositories](#standalone-repositories)) don't have the source of rexpy. Their `_rex.py` installs the released version of rexpy that's listed in their `pipeline/config/requirements.txt` in their virtual environment instead.
 
 ### Setup script
 

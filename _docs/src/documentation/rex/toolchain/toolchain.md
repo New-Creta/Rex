@@ -49,7 +49,7 @@ Every tool is released as `<rex major>.<rex minor>.<patch>`, where the patch is 
 Only the major and minor version of `rex.version` are used, Rex's own patch can change without releasing any of its tools.
 
 ### Projects that depend on the toolchain
-A project that's released from Rex and uses the toolchain (eg. the [Rex Standard Library](../rex_std.md)) picks the released versions it uses itself, in its own repository: `pipeline/config/dependencies.json` for RexPy and `pipeline/config/required_tools.json` for Ninja and Sharpmake. Export never changes them, they're updated by hand.
+A project that's released from Rex and uses the toolchain (eg. the [Rex Standard Library](../rex_std.md)) picks the released versions it uses itself, in its own repository: `pipeline/config/requirements.txt` for RexPy and `pipeline/config/required_tools.json` for Ninja and Sharpmake. Export never changes them, they're updated by hand.
 
 To catch an export that needs a newer version of a tool, such a project lists tests in `pipeline/config/export.json`. Each test is a command line, eg.
 ```json

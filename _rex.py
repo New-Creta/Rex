@@ -9,12 +9,13 @@
 #                              +--> Test
 
 # All scripts of the pipeline run in a python virtual environment in the root of the repository (.venv).
-# Setup creates it and installs rexpy (the regis python package) in it, together with everything regis depends on.
-# Rexpy comes from one of 2 places:
-# - When developing rex, the rexpy source code is part of the repository (pipeline/toolchain/rexpy).
-#   It's installed in editable mode, so changes to its source code are picked up without installing it again.
+# Setup creates it and installs the python packages listed in pipeline/config/requirements.txt in it,
+# The most important one is rexpy (the regis python package), which every script of the pipeline uses.
+# Each repository says where its rexpy comes from in its own requirements.txt:
+# - Rex has the rexpy source code (pipeline/toolchain/rexpy), its requirements.txt contains '-e pipeline/toolchain/rexpy'.
+#   That installs it in editable mode, so changes to its source code are picked up without installing it again.
 # - Projects that are exported from rex (eg. rex standard library) don't have the rexpy source code.
-#   They install the released version of rexpy that's specified in pipeline/config/dependencies.json.
+#   Their requirements.txt contains the released version they use, eg. 'regis==0.1.1'.
 #
 # This script itself only uses the python standard library, so it can be run with any python (eg. 'py _rex.py setup').
 # The scripts it launches always run with the python of the virtual environment.
@@ -43,8 +44,9 @@ fuzzy_test_script_path = os.path.join(scripts_path, 'fuzzy_test.py')
 code_analysis_script_path = os.path.join(scripts_path, 'code_analysis.py')
 export_script_path = os.path.join(scripts_path, 'export.py')
 
-local_rexpy_path = os.path.join(root, 'pipeline', 'toolchain', 'rexpy')
-dependencies_path = os.path.join(root, 'pipeline', 'config', 'dependencies.json')
+requirements_path = os.path.join(root, 'pipeline', 'config', 'requirements.txt')
+# Only exists in Rex itself, which installs rexpy from source
+local_rexpy_pyproject_path = os.path.join(root, 'pipeline', 'toolchain', 'rexpy', 'pyproject.toml')
 
 venv_path = os.path.join(root, '.venv')
 venv_python_path = os.path.join(venv_path, 'Scripts', 'python.exe') if os.name == 'nt' else os.path.join(venv_path, 'bin', 'python')
@@ -52,40 +54,21 @@ venv_python_path = os.path.join(venv_path, 'Scripts', 'python.exe') if os.name =
 # so the install is skipped when nothing changed (setup runs after every pull, through the post-merge hook).
 venv_install_stamp_path = os.path.join(venv_path, 'rex_install.json')
 
-def _should_use_local_rexpy():
-  """Rexpy is used from source if its source code is part of this repository."""
-  return os.path.isfile(os.path.join(local_rexpy_path, 'regis', '__init__.py'))
-
-def _required_rexpy_version():
-  """The version of rexpy to install, when it's not used from source."""
-  if not os.path.isfile(dependencies_path):
-    return None
-
-  with open(dependencies_path) as f:
-    return json.load(f).get('rexpy')
-
-def _rexpy_install_args():
-  """The arguments to pass to 'pip install' to install rexpy. None if it's unknown what to install."""
-  if _should_use_local_rexpy():
-    return ['--editable', local_rexpy_path]
-
-  version = _required_rexpy_version()
-  if not version:
-    return None
-
-  return [f'regis=={version}']
+def _file_hash(path : str):
+  with open(path, 'rb') as f:
+    return hashlib.sha256(f.read()).hexdigest()
 
 def _expected_install_stamp():
-  """What the install stamp looks like when the right rexpy is installed. None if it's unknown what to install."""
-  install_args = _rexpy_install_args()
-  if install_args is None:
+  """What the install stamp looks like when the right packages are installed. None if there's no requirements.txt."""
+  if not os.path.isfile(requirements_path):
     return None
 
-  stamp = { 'install_args': install_args }
-  if _should_use_local_rexpy():
-    # The dependencies of rexpy are listed in its pyproject.toml, they need to be installed again when it changes.
-    with open(os.path.join(local_rexpy_path, 'pyproject.toml'), 'rb') as f:
-      stamp['pyproject_hash'] = hashlib.sha256(f.read()).hexdigest()
+  # Any change to requirements.txt (eg. a newer rexpy version) installs the packages again
+  stamp = { 'requirements_hash': _file_hash(requirements_path) }
+  if os.path.isfile(local_rexpy_pyproject_path):
+    # When rexpy is installed from source, the packages it depends on are listed in its pyproject.toml.
+    # They need to be installed again when it changes (eg. a new dependency), even if requirements.txt didn't.
+    stamp['rexpy_pyproject_hash'] = _file_hash(local_rexpy_pyproject_path)
 
   return stamp
 
@@ -144,25 +127,24 @@ def _create_venv():
   return subprocess.call([sys.executable, '-m', 'venv', venv_path])
 
 def _install_rexpy():
-  """Install rexpy and everything it depends on in the virtual environment, unless it's already installed."""
+  """Install the packages in requirements.txt (rexpy and everything it depends on) in the virtual environment, unless they're already installed."""
   expected_stamp = _expected_install_stamp()
   if expected_stamp is None:
-    print(f'Error: no rexpy version specified in "{dependencies_path}" and rexpy source not found at "{local_rexpy_path}".')
+    print(f'Error: "{requirements_path}" not found, it lists the python packages to install (eg. rexpy).')
     return 1
 
   if _load_install_stamp() == expected_stamp:
     return 0
 
-  if _should_use_local_rexpy():
-    print(f'Installing rexpy from source at "{local_rexpy_path}" in the python virtual environment.')
-  else:
-    print(f'Installing rexpy {_required_rexpy_version()} in the python virtual environment.')
+  print(f'Installing the python packages of "{requirements_path}" in the python virtual environment.')
 
   # Remove the stamp first, so a failed install is retried by the next setup
   if os.path.isfile(venv_install_stamp_path):
     os.remove(venv_install_stamp_path)
 
-  res = subprocess.call([venv_python_path, '-m', 'pip', 'install', '--disable-pip-version-check'] + expected_stamp['install_args'])
+  # Run from the root, as pip resolves relative paths in a requirements file (eg. '-e pipeline/toolchain/rexpy')
+  # relative to the current folder, not to the requirements file.
+  res = subprocess.call([venv_python_path, '-m', 'pip', 'install', '--disable-pip-version-check', '--requirement', requirements_path], cwd=root)
   if res != 0:
     return res
 

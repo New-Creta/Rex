@@ -12,7 +12,7 @@ Every script launched by `_rex.py` imports regis for things like diagnostics, fi
 
 ## How Rex uses it
 All python scripts of the pipeline run in a python virtual environment in the root of the repository, `.venv`.
-`py _rex.py setup` creates it and installs regis in it from source, in editable mode (`pip install --editable pipeline/toolchain/rexpy`):
+`py _rex.py setup` creates it and installs the python packages listed in `pipeline/config/requirements.txt` in it, using [pip's requirements file format](https://pip.pypa.io/en/stable/reference/requirements-file-format/). In Rex, that's regis from source, in editable mode (`-e pipeline/toolchain/rexpy`):
 - Editable means regis isn't copied into the virtual environment, it points to its source code. Changing regis is like changing any other code in Rex: edit it and the next command you run uses it.
 - pip also installs everything regis depends on, as listed in its `pyproject.toml`, in the virtual environment. Nothing is installed in your global python.
 
@@ -24,7 +24,7 @@ The virtual environment is used by everything that runs a script of the pipeline
 To run a script of the pipeline on its own, use the python of the virtual environment, eg. `.venv\Scripts\python pipeline/scripts/build_toolchain.py`, or activate the virtual environment first (`.venv\Scripts\activate`).
 
 ### Keeping the virtual environment up to date
-Setup only installs regis again when something changed: what's installed is written to `.venv/rex_install.json`, together with a hash of regis's `pyproject.toml`. A changed `pyproject.toml` (eg. a new dependency) installs regis again on the next setup, which runs after every pull through the post-merge hook.
+Setup only installs regis again when something changed: a hash of `pipeline/config/requirements.txt` and of regis's `pyproject.toml` is written to `.venv/rex_install.json`. A change to either of them (eg. a new dependency) installs the packages again on the next setup, which runs after every pull through the post-merge hook.
 When the python the virtual environment was created with is uninstalled (eg. after upgrading python), the virtual environment doesn't work anymore and setup creates it again.
 
 To start from scratch, delete `.venv` and run `py _rex.py setup`.
@@ -38,7 +38,7 @@ The scripts in `pipeline/scripts` also import each other (eg. `import build_tool
 
 ## Projects outside of Rex
 Projects that are exported from Rex (eg. the [Rex Standard Library](../rex_std.md)) don't have the source code of regis.
-Their `_rex.py` installs the released version from PyPI in their virtual environment instead, the version is stored in their `pipeline/config/dependencies.json`. That file is part of the project's own repository, it's updated by hand when the project needs a newer rexpy.
+Their `_rex.py` installs the released version from PyPI in their virtual environment instead, the version is listed in their `pipeline/config/requirements.txt` (eg. `regis==0.1.1`). That file is part of the project's own repository, it's updated by hand when the project needs a newer rexpy.
 
 ## Export
 On export, the version in `pyproject.toml` is set to the version that's being released.
