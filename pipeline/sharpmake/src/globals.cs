@@ -70,22 +70,7 @@ public class Globals
       return thirdparty_root;
     }
   }
-  static public string EngineRoot
-  {
-    get
-    {
-      return Path.Combine(source_root, "1_engine");
-    }
-  }
-  // rex_std is part of rex and also released as a standalone repository (see pipeline/config/export.json)
-  // It's first party code, but it's also a standalone repository, so it's treated like a thirdparty project in some places
-  static public string RexStdRoot
-  {
-    get
-    {
-      return Path.Combine(EngineRoot, "rex_std");
-    }
-  }
+
   static public string SharpmakeRoot
   {
     get

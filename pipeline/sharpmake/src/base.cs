@@ -41,9 +41,6 @@ public class BaseConfiguration
     // These are private and are not virtualized to be configurable derived projects
     SetupProjectPaths(conf, target);
     SetupDefaultConfigurationSettings(conf, target);
-
-    // These are protected and optionally changed by derived projects
-    SetupSolutionFolder(conf, target);
   }
 
   // Setup project paths like the project path itself, intermediate path, target path, pdb paths, ..
@@ -71,26 +68,6 @@ public class BaseConfiguration
     if (target.Config != Config.debug)
     {
       conf.Options.Add(Options.Vc.General.TreatWarningsAsErrors.Enable);
-    }
-  }
-  // Setup the solution folder of this project.
-  private void SetupSolutionFolder(RexConfiguration conf, RexTarget target)
-  {
-    // Setup solution folder..
-    // Ideally we want to specify the following in the third party project
-    // But Rex Std is a BasicCPPProject, so we have to hack around it like this
-    // Rex Std is a BasicCPPProject because it is a standalone repository
-    // In which it's not a thirdparty project
-    // Because Rex Std is its own repository, also using sharpmake and in it
-    // The project definition comes from the repository there.
-    // Base config doesn't setup the solution folder, other than the engine and thirdparty folder
-    if (Utils.IsPartOfRoot(Globals.EngineRoot, Project.SourceRootPath))
-    {
-      conf.SolutionFolder = "1_engine";
-    }
-    else if (Utils.FindInParent(Project.SourceRootPath, "0_thirdparty") != "")
-    {
-      conf.SolutionFolder = "0_thirdparty";
     }
   }
 }
@@ -157,7 +134,7 @@ public abstract class BasicCPPProject : Project
 
     // This is a dirty hack for rex std which is treated as a thirdparty project
     // but inherits from BasicCPPProject.
-    if (ProjectGen.Settings.DisableClangTidyForThirdParty && (SourceRootPath.Contains(Globals.ThirdpartyRoot) || Utils.IsPartOfRoot(Globals.RexStdRoot, SourceRootPath)))
+    if (ProjectGen.Settings.DisableClangTidyForThirdParty && SourceRootPath.Contains(Globals.ThirdpartyRoot))
     {
       ClangToolsEnabled = false;
     }

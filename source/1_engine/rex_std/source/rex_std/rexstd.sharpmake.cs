@@ -2,7 +2,7 @@ using Sharpmake;
 using System.IO;
 
 [Generate]
-public class RexStd : BasicCPPProject
+public class RexStd : EngineProject
 {
   public RexStd() : base()
   {
@@ -16,11 +16,6 @@ public class RexStd : BasicCPPProject
     // the script you're reading right now."
     string ThisFileFolder = Path.GetDirectoryName(Utils.CurrentFile());
     SourceRootPath = ThisFileFolder;
-  }
-
-  protected override void SetupOutputType(RexConfiguration conf, RexTarget target)
-  {
-    conf.Output = Configuration.OutputType.Lib;
   }
 
   protected override void SetupCompilerRules(RexConfiguration conf, RexTarget target)

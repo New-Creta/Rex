@@ -2,7 +2,7 @@ using Sharpmake;
 using System.IO;
 
 [Generate]
-public class RexStdExe : BasicCPPProject
+public class RexStdExe : EngineProject
 {
   public RexStdExe() : base()
   {
