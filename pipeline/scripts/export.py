@@ -217,13 +217,35 @@ def _check_source_tool(name : str, project : dict):
     raise ExportError(f'{name} is at "{project["path"]}" in {config_filepath}, but at "{tool["path"]}" in {build_toolchain.config_filepath}')
 
 def _apply_version_stamps(repo : str, project : dict, version : str):
+  """Write the version that's being released into the project's own files, in the export repository.
+
+  Some projects store their version in a file that tools outside of Rex read. Eg. rexpy's pyproject.toml has a
+  'version = "..."' line, which is the version pip and PyPI see when the package is built and uploaded.
+  In Rex, those files keep whatever version they have (it's never used, Rex uses the project from source).
+  Only the exported copy is changed, so releasing a project never changes files in Rex.
+
+  The files to change are listed per project in export.json, as 'version_stamps'. Every stamp has:
+  - file:    the file to change, relative to the root of the project (= the root of the export repository)
+  - regex:   a python regular expression that finds the version in that file, eg. '(?m)^version = "[^"]*"'
+             ((?m) makes ^ match at the start of every line, instead of only at the start of the file)
+  - replace: what every match is replaced with, '{version}' is replaced with the version being released,
+             eg. 'version = "{version}"'. It's used as a python regex replacement, so '\\1' etc. refer to groups of the regex.
+
+  A stamp that matches nothing is an error, rather than silently releasing the file with the wrong version.
+  That happens when the file changed its layout (eg. the version line moved or was renamed) and the stamp needs updating."""
   for stamp in project.get('version_stamps', []):
     path = os.path.join(repo, stamp['file'])
+
+    # newline='' keeps the line endings of the file as they are (eg. CRLF stays CRLF),
+    # so the stamp only changes the version and not every line of the file.
     with open(path, 'r', newline='') as f:
       content = f.read()
+
+    # Every match is replaced. subn also returns how many replacements were made, to detect stamps that matched nothing.
     new_content, count = re.subn(stamp['regex'], stamp['replace'].replace('{version}', version), content)
     if count == 0:
       raise ExportError(f'version stamp "{stamp["regex"]}" did not match anything in {stamp["file"]}')
+
     with open(path, 'w', newline='') as f:
       f.write(new_content)
 
