@@ -109,7 +109,7 @@ def _exec_run():
     # Next, build the tools rex keeps in source form (eg. ninja, sharpmake).
     # This needs to happen after the compilers and libraries are installed, as some of them are C++ projects.
     # Projects exported from rex don't have any of these, they download released versions of the tools instead.
-    if not build_toolchain.install():
+    if not build_toolchain.build():
       regis.diagnostics.log_err('Failed to build tools from source')
       return False
 

@@ -238,7 +238,7 @@ def release_files(name : str):
   _, release_files_func, _ = _builder(tool)
   return release_files_func(name, tool)
 
-def install():
+def build():
   """Build all the tools from source and cache their paths. Returns True on success."""
   tools = load_tools()
   if len(tools) == 0:
@@ -284,7 +284,7 @@ if __name__ == '__main__':
   args = parser.parse_args()
 
   if len(args.tools) == 0:
-    sys.exit(0 if install() else 1)
+    sys.exit(0 if build() else 1)
 
   for tool in args.tools:
     if build(tool) is None:
