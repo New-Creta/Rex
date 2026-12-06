@@ -441,6 +441,7 @@ namespace Sharpmake.Generators.Generic
                     foreach (Project.Configuration config in Context.Configuration.ResolvedDependencies)
                     {
                         if (config.Output != Project.Configuration.OutputType.Utility && 
+                            config.Output != Project.Configuration.OutputType.None && 
                             config.Output != Project.Configuration.OutputType.DotNetWindowsApp &&
                             config.Output != Project.Configuration.OutputType.DotNetClassLibrary &&
                             config.Output != Project.Configuration.OutputType.DotNetConsoleApp
@@ -819,7 +820,11 @@ namespace Sharpmake.Generators.Generic
                 public ProjectFileConfig(Project.Configuration config)
                 {
                     name = config.Name;
-                    ninja_file = GetPerConfigFilePath(config);
+                    // Header only projects don't generate a ninja file as there's nothing to build.
+                    // An empty ninja file tells the build pipeline to skip them.
+                    ninja_file = config.Output == Project.Configuration.OutputType.None
+                        ? ""
+                        : GetPerConfigFilePath(config);
                     output_path = Path.Combine(config.TargetPath, config.TargetFileFullNameWithExtension);
                     dependencies = GetBuildDependencies(config);
                     runtime_dependencies = GetRuntimeDependencies(config);
@@ -950,9 +955,9 @@ namespace Sharpmake.Generators.Generic
             {
                 GenerationContext context = new GenerationContext(builder, projectFilePath, project, config, RepoStatus);
 
-                if (config.Output == Project.Configuration.OutputType.Utility)
+                if (config.Output == Project.Configuration.OutputType.Utility || config.Output == Project.Configuration.OutputType.None)
                 {
-                    continue; // We don't need to generate anything for utility projects as they don't produce an output
+                    continue; // We don't need to generate anything for utility projects nor header only projects as they don't produce an output
                 }
 
                 if (config.Output == Project.Configuration.OutputType.Dll && context.Compiler == Compiler.GCC)
@@ -1133,6 +1138,11 @@ namespace Sharpmake.Generators.Generic
 
             foreach (var config in configuration.ResolvedDependencies)
             {
+                if (config.Output == Project.Configuration.OutputType.None)
+                {
+                    continue;
+                }
+
                 string projectPath = FullProjectPath(config.Project);
                 buildDependencies.Add(projectPath);
             }
