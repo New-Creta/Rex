@@ -1,0 +1,4 @@
+# The python packages installed in the virtual environment (.venv) by 'py _rex.py setup'
+# Rex installs rexpy from its source, in editable mode, so changes to it are picked up without installing it again.
+# Relative paths are relative to the root of the repository.
+-e pipeline/toolchain/rexpy
