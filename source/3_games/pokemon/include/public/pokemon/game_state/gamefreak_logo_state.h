@@ -1,20 +1,33 @@
 #pragma once
 
 #include "pokemon/state_task.h"
+#include "pokemon/game_context.h"
 
 namespace pokemon
 {
+	// The shooting star going over the Game Freak logo, the logo flashing and the small stars falling down.
+	// AnimateShootingStar and the end of PlayShootingStar in engine/movie/intro.asm and engine/movie/splash.asm
 	class GamefreakLogoState : public StateTask
 	{
 	public:
-		GamefreakLogoState();
+		explicit GamefreakLogoState(GameContext& ctx);
 
 		void begin();
 		GameState tick(s32 frameIdx);
 		void end();
 
 	private:
-		void load_small_start_oam();
+		void build_program();
 
+		// LoadShootingStarGraphics
+		void load_shooting_star_graphics();
+		// MoveDownSmallStars: one iteration
+		void move_down_small_stars();
+
+	private:
+		GameContext& m_ctx;
+		FrameProgram m_program;
+
+		u8 m_move_down_small_stars_oam_count; // wMoveDownSmallStarsOAMCount
 	};
 }

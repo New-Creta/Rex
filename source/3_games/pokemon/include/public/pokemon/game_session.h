@@ -1,38 +1,24 @@
 #pragma once
 
-#include "rex_std/vector.h"
-#include "rex_std/string.h"
-#include "rex_std/string_view.h"
-#include "rex_std/unordered_map.h"
-
-#include "pokemon/old_code/save_file.h"
-#include "pokemon/old_code/poke_structs.h"
-#include "pokemon/old_code/map_coordinates.h"
-#include "pokemon/old_code/game_blockmap.h"
-#include "pokemon/old_code/player_character.h"
-
-#include "rex_engine/assets/map.h"
-
-#include "rex_engine/gfx/rendering/camera_2d.h"
-
-#include "glm/glm.hpp"
-
-#include "rex_std/bonus/math/point.h"
+#include "rex_std/memory.h"
 #include "rex_std/unordered_map.h"
 
 #include "pokemon/state_task.h"
-#include "pokemon/pkmn_renderer.h"
+#include "pokemon/game_context.h"
+
+#include "pokemon/system/frame_clock.h"
+#include "pokemon/system/gfx_library.h"
+#include "pokemon/system/hardware.h"
+#include "pokemon/system/joypad.h"
+#include "pokemon/system/palette_commands.h"
+#include "pokemon/system/super_game_boy.h"
 
 namespace pokemon
 {
-	class MapMatrix;
-  class PokemonRenderer;
-  struct MapRenderData;
-
   struct StateInfo
   {
     GameState state;
-    s16 num_frames_active;
+    s32 num_frames_active;
   };
 
   class GameSession
@@ -49,13 +35,27 @@ namespace pokemon
 
   private:
     void init_globals();
+    void init_hardware();
     void init_state_tree();
 
-    SaveFile load_startup_savefile() const;
+    // Run a single Game Boy frame
+    void run_frame();
+    void transition_to(GameState nextState);
 
   private:
+    // The Game Boy systems, shared by all game states
+    Hardware m_hw;
+    Joypad m_joypad;
+    GfxLibrary m_gfx;
+    SuperGameBoy m_sgb;
+    PaletteCommands m_palette_commands;
+    GameContext m_ctx;
+
+    // Runs the game at the Game Boy's frame rate, regardless of the display's refresh rate
+    FrameClock m_clock;
+
     StateInfo m_state_info;
-    rsl::unordered_map<GameState, StateTask> m_state_tree;
-    Renderer m_renderer;
+    // States are stored by pointer as they hand pointers to themselves to their StateTask
+    rsl::unordered_map<GameState, rsl::unique_ptr<StateTask>> m_state_tree;
   };
 }

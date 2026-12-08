@@ -12,7 +12,7 @@ namespace rex
 	struct FlipbookAnimationFrame
 	{
 		s32 sprite_idx;		// the sprite index within the texture to use
-		s32 num_frames;		// the number of frames how long this frame should be visibile for the animation
+		s32 num_ticks;		// the number of animation ticks this frame stays visible for (an animation tick happens each time its owner ticks the sprite, not each render frame)
 		bool flip_x;			// flip x values, left becomes right and vice versa
 		bool flip_y;			// flip x values, top becomes bottom and vice versa
 	};
@@ -24,9 +24,9 @@ namespace rex
 	public:
 		FlipbookAnimation(rsl::string_view name, rsl::vector<FlipbookAnimationFrame>&& sprites, int ticksBetweenInterrupt);
 
-		// Given a sprite index and the number of frames its displayed on screen
+		// Given a sprite index and the number of ticks it has been displayed for
 		// return if it has reached its limit already or not
-		bool has_finished_animation(s32 spriteIdx, s32 frameIdx) const;
+		bool has_finished_animation(s32 spriteIdx, s32 numTicks) const;
 
 		// returns currentFrameIdx + 1 or 0 if we'd be at the end of animations frames
 		s32 next_frame_idx(s32 currentFrameIdx) const;

@@ -1,49 +1,109 @@
 #include "pokemon/game_state/blackborders_state.h"
 
-#include "rex_engine/memory/memory_types.h"
-#include "rex_engine/filesystem/path.h"
-#include "rex_std/bonus/utility.h"
-
-#include "pokemon/system/tiles.h"
+#include "rex_engine/diagnostics/assert.h"
 
 namespace pokemon
 {
-	BlackBordersState::BlackBordersState()
+	namespace lcd = rex::gfx::lcd;
+
+	namespace
+	{
+		// The black bars are shown for 64 frames before the shooting star starts
+		constexpr s32 g_black_borders_finished_frame = 64;
+	}
+
+	BlackBordersState::BlackBordersState(GameContext& ctx)
 		: StateTask(
 			[this]() { begin(); },
 			[this](s32 frameIdx) { return tick(frameIdx); },
 			[this]() { end(); }
 		)
+		, m_ctx(ctx)
 	{
 
 	}
 
 	void BlackBordersState::begin()
 	{
-		// gengar tilemap holds the black tile which is required for the black border rendering
-		rex::scratch_string gengar_tiles = rex::path::join(rex::engine::instance()->project_root(), "gfx", "intro", "gengar.png");
 
-		rex::scratch_string nidorino_tiles_1 = rex::path::join(rex::engine::instance()->project_root(), "gfx", "intro", "red_nidorino_1.png");
-		rex::scratch_string nidorino_tiles_2 = rex::path::join(rex::engine::instance()->project_root(), "gfx", "intro", "red_nidorino_2.png");
-		rex::scratch_string nidorino_tiles_3 = rex::path::join(rex::engine::instance()->project_root(), "gfx", "intro", "red_nidorino_3.png");
-
-		s16 dst_start = 0;
-		dst_start += tiles::instance()->load(gengar_tiles, dst_start);
-		dst_start += tiles::instance()->load(nidorino_tiles_1, dst_start);
-		dst_start += tiles::instance()->load(nidorino_tiles_2, dst_start);
-		dst_start += tiles::instance()->load(nidorino_tiles_3, dst_start);
 	}
 	GameState BlackBordersState::tick(s32 frameIdx)
 	{
-		const s16 num_frames_to_be_active = 64;
-		if (frameIdx > num_frames_to_be_active)
+		if (frameIdx == 0)
 		{
-			return pokemon::GameState::GamefreakLogo;
+			Hardware& hw = m_ctx.hw;
+
+			hw.disable_lcd();
+			intro_draw_black_bars();
+			load_intro_graphics();
+			hw.enable_lcd();
+			hw.rLCDC &= ~lcd::g_lcdc_window_enable;
+			hw.rLCDC |= lcd::g_lcdc_bg_map_9c00;
 		}
-		return pokemon::GameState::BlackBorders;
+
+		if (frameIdx == g_black_borders_finished_frame)
+		{
+			return GameState::GamefreakLogo;
+		}
+
+		return GameState::BlackBorders;
 	}
 	void BlackBordersState::end()
 	{
 
+	}
+
+	void BlackBordersState::intro_draw_black_bars()
+	{
+		Hardware& hw = m_ctx.hw;
+
+		// IntroClearScreen
+		hw.fill_video_data(vram::vBGMap1, 0, g_bg_map_width * constants::g_screen_height_in_tiles);
+
+		// IntroPlaceBlackTiles
+		auto place_black_tiles = [](u8* dst, s32 count)
+			{
+				for (s32 i = 0; i < count; ++i)
+				{
+					dst[i] = 1;
+				}
+			};
+
+		place_black_tiles(hw.coord(0, 0), constants::g_screen_width_in_tiles * 4);
+		place_black_tiles(hw.coord(0, 14), constants::g_screen_width_in_tiles * 4);
+		hw.fill_video_data(vram::vBGMap1, 1, g_bg_map_width * 4);
+		hw.fill_video_data(static_cast<u16>(vram::vBGMap1 + 14 * g_bg_map_width), 1, g_bg_map_width * 4);
+	}
+
+	void BlackBordersState::load_intro_graphics()
+	{
+		Hardware& hw = m_ctx.hw;
+		const GfxLibrary& gfx = m_ctx.gfx;
+
+		// FightIntroBackMon: gengar.2bpp followed by a blank tile
+		rsl::vector<u8> back_mon = gfx.load("Pokemon/gfx/intro/gengar.png");
+		back_mon.resize(back_mon.size() + lcd::g_num_bytes_per_tile, 0);
+
+		// GameFreakIntro: gamefreak_presents.2bpp, gamefreak_logo.2bpp followed by a blank tile
+		rsl::vector<u8> game_freak_intro = gfx.load("Pokemon/gfx/splash/gamefreak_presents.png");
+		rsl::vector<u8> game_freak_logo = gfx.load("Pokemon/gfx/splash/gamefreak_logo.png");
+		game_freak_intro.insert(game_freak_intro.end(), game_freak_logo.begin(), game_freak_logo.end());
+		game_freak_intro.resize(game_freak_intro.size() + lcd::g_num_bytes_per_tile, 0);
+
+		// FightIntroFrontMon: red_nidorino_1-3.2bpp
+		rsl::vector<u8> front_mon = gfx.load("Pokemon/gfx/intro/red_nidorino_1.png");
+		const rsl::string_view next_frames[] = { "Pokemon/gfx/intro/red_nidorino_2.png", "Pokemon/gfx/intro/red_nidorino_3.png" };
+		for (rsl::string_view path : next_frames)
+		{
+			rsl::vector<u8> frame = gfx.load(path);
+			front_mon.insert(front_mon.end(), frame.begin(), frame.end());
+		}
+
+		REX_ASSERT_X(back_mon.size() + game_freak_intro.size() <= tiles(lcd::g_num_tiles_per_block), "Intro graphics don't fit in vChars2");
+
+		hw.copy_video_data(vram::vChars2, back_mon.data(), back_mon.size());
+		hw.copy_video_data(static_cast<u16>(vram::vChars2 + back_mon.size()), game_freak_intro.data(), game_freak_intro.size());
+		hw.copy_video_data(vram::vChars1, game_freak_intro.data(), game_freak_intro.size());
+		hw.copy_video_data(vram::vChars0, front_mon.data(), front_mon.size());
 	}
 }

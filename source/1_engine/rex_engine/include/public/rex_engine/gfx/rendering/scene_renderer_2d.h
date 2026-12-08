@@ -11,6 +11,9 @@
 #include "rex_engine/gfx/rendering/render_passes/sprite_pass.h"
 #include "rex_engine/gfx/rendering/render_passes/background_pass.h"
 #include "rex_engine/gfx/rendering/render_passes/composite_pass.h"
+#include "rex_engine/gfx/rendering/render_passes/lcd_pass.h"
+#include "rex_engine/gfx/rendering/palettes.h"
+#include "rex_engine/gfx/rendering/lcd_frame.h"
 
 #include "rex_engine/gfx/resources/depth_stencil_buffer.h"
 
@@ -40,6 +43,14 @@ namespace rex
 			// Return the current parameters the renderer uses for the world
 			const SceneRenderParams& current_params() const;
 
+			// Set the colour palettes used by all passes
+			void set_palettes(const ScreenPalettes& palettes);
+
+			// Render a Game Boy frame directly from video memory, instead of the tilemap and sprite passes.
+			// Only the parts of the frame marked in changes get uploaded, the renderer clears the changes once they're uploaded.
+			// The frame and changes must stay alive until they're replaced or set to null
+			void set_lcd_frame(const LcdFrame* frame, LcdFrameChanges* changes);
+
 		private:
 			void render_tilemap(RenderContext* renderCtx);
 			void render_flipbook_animations(RenderContext* renderCtx);
@@ -53,9 +64,18 @@ namespace rex
 			rsl::unique_ptr<BlockRenderPass> m_block_render_pass;
 			rsl::unique_ptr<SpritePass> m_animated_sprites_pass;
 			rsl::unique_ptr<CompositePass> m_composite_pass;
+			rsl::unique_ptr<LcdPass> m_lcd_pass;
+
+			// The colour palettes, shared by all passes
+			rsl::unique_ptr<ConstantBuffer> m_palettes_cb;
 
 			// Parameters of this renderer, passed to passes for shader logic
 			SceneRenderParams m_params;
+
+			// When set, the frame is drawn by the lcd pass
+			const LcdFrame* m_lcd_frame;
+			// The parts of the lcd frame that need uploading
+			LcdFrameChanges* m_lcd_changes;
 		};
 
 		namespace scene_renderer

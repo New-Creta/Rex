@@ -38,7 +38,7 @@ namespace rex
 			{
 				FlipbookAnimationFrame sprite{};
 				sprite.sprite_idx = sprite_json["idx"];
-				sprite.num_frames = sprite_json.value("num_frames", 1);
+				sprite.num_ticks = sprite_json.value("num_ticks", 1);
 				sprite.flip_x = sprite_json.value("flip_x", false);
 				sprite.flip_y = sprite_json.value("flip_y", false);
 				sprites.emplace_back(sprite);

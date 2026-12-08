@@ -16,5 +16,7 @@ namespace rex
 
 	// Parse a blob of binary data into an image
 	// reading the image's dimensions and decompressing it
-	ImageLoadResult load_image(memory::BlobView content);
+	// If desiredChannels is not 0, the image is converted to that number of channels
+	// eg. passing 1 results in a 8 bit grayscale image, regardless of the format on disk
+	ImageLoadResult load_image(memory::BlobView content, s32 desiredChannels = 0);
 }
