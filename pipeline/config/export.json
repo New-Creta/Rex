@@ -1,0 +1,79 @@
+{
+  "_comment": [
+    "The projects whose source lives inside the Rex repository but that are also released as standalone repositories.",
+    "Use 'py _rex.py export <project>' to produce a commit for its standalone repository.",
+    "Every project is released as <rex major>.<rex minor>.<patch>, the patch is counted per project (from the tags of its standalone repository).",
+    "A project with a 'release_archive' must be a tool in toolchain.json, its release archive is made of the binaries built from source.",
+    "Projects that depend on other projects in this file use released versions of them, never their source.",
+    "Which versions is the responsibility of the project itself (eg. rex_std's own pipeline/config/required_tools.json), export never changes them.",
+    "'tests' are command lines that run, in order, in the root of a fresh checkout of an export before it's tagged or pushed.",
+    "They run exactly like they would when typed in a terminal, so any command can be used. If one fails, the export isn't tagged or pushed."
+  ],
+
+  "build_system": {
+    "_comment": [
+      "Shared Rex build pipeline files that are exported together with projects that set 'uses_build_system'.",
+      "Files that exist inside the project itself (eg. its own pipeline/sharpmake/src/sln.cs) take precedence over these."
+    ],
+    "files": [
+      "_rex.py",
+      "pipeline/config/settings.json",
+      "pipeline/config/required_libs.json",
+      "pipeline/config/required_tools.json",
+      "pipeline/config/win/**",
+      "pipeline/scripts/**",
+      "pipeline/sharpmake/**"
+    ],
+    "exclude": [
+      "pipeline/scripts/export.py",
+      "pipeline/sharpmake/src/sln.cs"
+    ]
+  },
+
+  "projects": {
+    "rexpy": {
+      "path": "pipeline/toolchain/rexpy",
+      "remote": "https://github.com/RisingLiberty/RexPy.git",
+      "branch": "main",
+      "version_stamps": [
+        { "file": "pyproject.toml", "regex": "(?m)^version = \"[^\"]*\"", "replace": "version = \"{version}\"" }
+      ]
+    },
+
+    "ninja": {
+      "path": "pipeline/toolchain/ninja",
+      "remote": "https://github.com/RisingLiberty/ninja.git",
+      "branch": "master",
+      "release_archive": {
+        "_comment": "'folder' is the folder every file is put under in the archive. It needs to match the 'path' that projects using the archive give it in their required_tools.json.",
+        "archive_name": "Ninja",
+        "folder": "Ninja",
+        "num_zip_files": 1
+      }
+    },
+
+    "sharpmake": {
+      "path": "pipeline/toolchain/sharpmake",
+      "remote": "https://github.com/RisingLiberty/Sharpmake.git",
+      "branch": "rex_dev",
+      "release_archive": {
+        "archive_name": "Sharpmake",
+        "folder": "Sharpmake",
+        "num_zip_files": 1
+      }
+    },
+
+    "rex_std": {
+      "path": "source/1_engine/rex_std",
+      "remote": "https://github.com/RisingLiberty/RexStl.git",
+      "branch": "main",
+      "uses_build_system": true,
+      "tests": [
+        "py _rex.py setup",
+        "py _rex.py generate",
+        "py _rex.py build",
+        "py _rex.py unit-test"
+      ]
+    }
+  }
+}

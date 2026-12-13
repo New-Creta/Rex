@@ -1,5 +1,9 @@
 # Summary
 ---
 - [Documentation]()
-  - [Build Pipeline](./documentation/rex_pipeline.md)
-  - [Test Projects](./documentation/test_projects.md)
+  - [Build Pipeline](./documentation/rex/rex_pipeline.md)
+    - [Toolchain](./documentation/rex/toolchain/toolchain.md)
+      - [RexPy](./documentation/rex/toolchain/rexpy.md)
+      - [Ninja](./documentation/rex/toolchain/ninja.md)
+      - [Sharpmake](./documentation/rex/toolchain/sharpmake.md)
+  - [Test Projects](./documentation/rex/test_projects.md)

@@ -1,0 +1,3 @@
+# The python packages installed in the virtual environment (.venv) by 'py _rex.py setup'
+# The released version of rexpy (the regis package) this project uses. Update it by hand when a newer one is needed.
+regis==0.1.1

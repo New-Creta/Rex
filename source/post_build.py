@@ -1,8 +1,6 @@
 import regis.run_clang_tools
 import regis.diagnostics
 import argparse
-import os
-import sys
 
 def run(clangToolsConfig):
   if (clangToolsConfig):

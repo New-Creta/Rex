@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Builds the LibGit2Sharp sources that are vendored into this Sharpmake fork.
+    Upstream's LibGit2Sharp.csproj depends on files that are not part of this repository
+    (signing key, MinVer, SourceLink and the T4 code generation targets).
+    The code those targets would generate lives in the Generated folder instead.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net472;net5.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS0618</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Must stay in sync with the native library name in Generated/NativeDllName.cs -->
+    <PackageReference Include="LibGit2Sharp.NativeBinaries" Version="[2.0.320]" PrivateAssets="none" />
+  </ItemGroup>
+</Project>

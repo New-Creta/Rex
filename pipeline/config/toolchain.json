@@ -1,0 +1,27 @@
+{
+  "_comment": [
+    "The tools Rex builds from source, instead of downloading them (see pipeline/scripts/build_toolchain.py).",
+    "They're built at the end of 'py _rex.py setup' and their paths are written to the tool paths cache, under 'config_name'.",
+    "'kind' decides how a tool is built. The other settings depend on the kind.",
+    "Whether a tool is also released as a standalone repository is decided by pipeline/config/export.json, not by this file."
+  ],
+
+  "tools": {
+    "ninja": {
+      "path": "pipeline/toolchain/ninja",
+      "kind": "ninja_bootstrap",
+      "config_name": "ninja_path",
+      "executable": "ninja"
+    },
+
+    "sharpmake": {
+      "path": "pipeline/toolchain/sharpmake",
+      "kind": "dotnet",
+      "config_name": "sharpmake_path",
+      "executable": "Sharpmake.Application",
+      "project": "Sharpmake.Application/Sharpmake.Application.csproj",
+      "configuration": "Release",
+      "framework": "net472"
+    }
+  }
+}

@@ -20,40 +20,42 @@ If at any point you think there's something wrong with your setup, run the valid
 ### Root script
 To setup Rex Engine after an initial clone from [github](https://github.com/New-Creta/Rex) run [`_rex.py setup`](../../../_rex_.py)
 
-This setup script will install `rexpy` aka `regis` on your machine, after which it'll call the actual setup script located in [`_build/scripts/setup.py`](../../../build/scripts/setup.py) which will continue setting up your machine for rex engine development.
+First, it creates a python virtual environment in the root of the repository (`.venv`) and installs [`rexpy`](toolchain/rexpy.md) aka `regis` in it, together with everything regis depends on. Its source code is part of the repository (`pipeline/toolchain/rexpy`), it's installed from there in editable mode, so changes to it are picked up straight away. All scripts launched by `_rex.py`, the git hooks and the post build script run with the python of this virtual environment.
+After this, it'll call the actual setup script located in [`pipeline/scripts/setup.py`](../../pipeline/scripts/setup.py) which will continue setting up your machine for rex engine development.
+
+Projects exported from Rex (eg. the [Rex Standard Library](rex_std.md), see [Standalone repositories](#standalone-repositories)) don't have the source of rexpy. Their `_rex.py` installs the released version of rexpy that's listed in their `pipeline/config/requirements.txt` in their virtual environment instead.
 
 ### Setup script
 
 This is the actual setup script that goes through the full setup pipeline
-[`setup.py`](../../../_builds/scripts/setup.py) will read some configuration files, looking for dependencies needed for by Rex Engine based on your platform (only Windows is support at time of writing)
-These dependencies are found in the various config json files located in `_build/config`.
+[`setup.py`](../../pipeline/scripts/setup.py) will read some configuration files, looking for dependencies needed for by Rex Engine based on your platform (only Windows is support at time of writing)
+These dependencies are found in the various config json files located in `pipeline/config`.
 
 All installations will add a version file to the dependency that's installed to cache which one you downloaded. This is to avoid redownloading already installed dependencies, which allows us to use an incremental setup.
 
 there are 4 json files located in this folder
-### [**settings.json**](../../../_build/config/settings.json)
+### [**settings.json**](../../pipeline/config/settings.json)
 This is data file containing settings for various stages in the build pipeline and is not just used by the setup process. it holds information how the intermediate folder is called, build folder, source folder, ...
 
 This is done so that we don't hardcode these paths in various different tools. By keeping them in this file and using a well known format (json format) it's very easy to access this data, in any tool (using any language).
 
-### [**required_libs.json**](../../../_build/config/required_libs.json)
+### [**required_libs.json**](../../pipeline/config/required_libs.json)
 This is a data file containing information which libraries are required to develop rex on your platform. eg
 
 If these dependencies aren't found, it'll download these over the network and cache their install paths. (eg. Windows -> Windows SDK).
 
-### [**required_tools.json**](../../../_build/config/required_tools.json)
-Similar to [`required_libs.json`](../../../_build/config/required_libs.json) this file contains information which tools are required to develop rex on your platform.
+### [**required_tools.json**](../../pipeline/config/required_tools.json)
+Similar to [`required_libs.json`](../../pipeline/config/required_libs.json) this file contains information which tools are required to develop rex on your platform.
 
 Some examples for these tools are:
 - compiler
 - linker
-- ninja
-- sharpmake
+- clang-tidy
 - ...
 
-More on these tools later.
+[Ninja](toolchain/ninja.md) and [Sharpmake](toolchain/sharpmake.md) are not in this list, as they're part of Rex's [toolchain](toolchain/toolchain.md) and built from source at the end of the setup.
 
-### [**required_externals.json**](../../../_build/config/required_externals.json)
+### [**required_externals.json**](../../pipeline/config/required_externals.json)
 For those familiar with Git, this file acts as a description file for the submodules of Rex. 
 
 The reason why they're not stored in a submodule file using Git functionality to clone these dependencies is because it's much faster to store these dependencies in a repository somewhere and manually track which version is needed by your branch.
