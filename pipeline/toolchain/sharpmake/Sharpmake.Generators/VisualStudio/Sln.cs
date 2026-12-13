@@ -284,7 +284,7 @@ namespace Sharpmake.Generators.VisualStudio
                 return solutionFileInfo.FullName;
             }
 
-            List<Solution.ResolvedProject> resolvedPathReferences = ResolveReferencesByPath(solutionProjects, solutionConfigurations[0].ProjectReferencesByPath);
+            List<Solution.ResolvedProject> resolvedPathReferences = ResolveReferencesByPath(solutionProjects, solutionConfigurations[0].ProjectReferencesByPath, solutionConfigurations[0].ProjectReferencesByPathSolutionFolders);
 
             var guidlist = solutionProjects.Select(p => p.UserData["Guid"]);
             resolvedPathReferences = resolvedPathReferences.Where(r => !guidlist.Contains(r.UserData["Guid"])).ToList();
@@ -825,15 +825,21 @@ namespace Sharpmake.Generators.VisualStudio
             };
         }
 
-        private List<Solution.ResolvedProject> ResolveReferencesByPath(List<Solution.ResolvedProject> solutionProjects, Strings referencedProjectPaths)
+        private List<Solution.ResolvedProject> ResolveReferencesByPath(List<Solution.ResolvedProject> solutionProjects, Strings referencedProjectPaths, Dictionary<string, string> referencedProjectSolutionFolders)
         {
             // solution's referenced projects
             var resolvedPathReferences = GetResolvedProjectsFromPaths(referencedProjectPaths).ToList();
 
             foreach (Solution.ResolvedProject resolvedProject in resolvedPathReferences)
             {
-                resolvedProject.UserData["Guid"] = ReadGuidFromProjectFile(resolvedProject.ProjectFile);
+                // SDK style projects usually don't have a project guid, in that case we generate one from its path.
+                // It only needs to be unique and stable within the solution.
+                resolvedProject.UserData["Guid"] = ReadGuidFromProjectFile(resolvedProject.ProjectFile) ?? Util.BuildGuid(Path.GetFullPath(resolvedProject.ProjectFile).ToLower()).ToString().ToUpper();
                 resolvedProject.UserData["TypeGuid"] = ReadTypeGuidFromProjectFile(resolvedProject.ProjectFile);
+                if (referencedProjectSolutionFolders.TryGetValue(resolvedProject.ProjectFile, out string solutionFolder))
+                {
+                    resolvedProject.SolutionFolder = solutionFolder;
+                }
                 resolvedProject.UserData["Folder"] = GetSolutionFolder(resolvedProject.SolutionFolder);
             }
 

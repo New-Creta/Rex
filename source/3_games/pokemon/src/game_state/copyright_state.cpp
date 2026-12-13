@@ -34,6 +34,9 @@ namespace pokemon
 	{
 		// PlayIntro
 		m_ctx.hw.hAutoBGTransferEnabled = true;
+
+		// PlayShootingStar
+		m_ctx.palettes.run(SetPal::GameFreakIntro);
 	}
 	GameState CopyrightState::tick(s32 frameIdx)
 	{

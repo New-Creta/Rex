@@ -33,7 +33,9 @@ namespace pokemon
 		: m_hw()
 		, m_joypad()
 		, m_gfx()
-		, m_ctx{ m_hw, m_joypad, m_gfx }
+		, m_sgb(m_hw)
+		, m_palette_commands(m_sgb)
+		, m_ctx{ m_hw, m_joypad, m_gfx, m_palette_commands }
 		, m_clock()
 		, m_state_info()
 	{
@@ -43,7 +45,7 @@ namespace pokemon
 	}
 	GameSession::~GameSession()
 	{
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(nullptr);
+		rex::gfx::scene_renderer::instance()->set_lcd_frame(nullptr, nullptr);
 	}
 
 	void GameSession::post_init()
@@ -62,11 +64,11 @@ namespace pokemon
 
 	void GameSession::init_globals()
 	{
-		// The colours of the original Game Boy. Swap this file to recolour the game.
+		// The colours of the original Game Boy, used until the game sends its first palette command to the Super Game Boy
 		rex::gfx::scene_renderer::instance()->set_palettes(rex::gfx::load_screen_palettes("Pokemon/palettes/dmg.json"));
 
 		// The screen shows the emulated LCD, unless a game state says otherwise
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(&m_hw.lcd());
+		rex::gfx::scene_renderer::instance()->set_lcd_frame(&m_hw.lcd(), &m_hw.lcd_changes());
 	}
 	void GameSession::init_hardware()
 	{
@@ -83,6 +85,9 @@ namespace pokemon
 
 		m_hw.rLCDC = g_lcdc_default;
 		m_hw.hAutoBGTransferDest = vram::vBGMap1;
+
+		// predef LoadSGB
+		m_sgb.load();
 	}
 	void GameSession::init_state_tree()
 	{

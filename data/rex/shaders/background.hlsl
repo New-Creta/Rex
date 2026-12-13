@@ -34,6 +34,7 @@ cbuffer RenderingMetaData : register(b0, RENDER_PASS_REGISTER_SPACE)
 };
 
 static const uint TILE_SIZE_PX = 8;
+static const uint NUM_BITS_PER_BYTE = 8;
 static const uint NUM_BYTES_PER_TILE_ROW = 2;
 static const uint NUM_BYTES_PER_TILE = TILE_SIZE_PX * NUM_BYTES_PER_TILE_ROW;
 
@@ -41,21 +42,6 @@ static const uint NUM_BYTES_PER_TILE = TILE_SIZE_PX * NUM_BYTES_PER_TILE_ROW;
 // as in, without any transforms, it will cover { 0, 0 } until { 1, 1 } of the window
 // This shader transforms the vertex positions to only span the size a single
 // tile takes up in the render target
-
-struct VertexIn
-{
-  float2 PosL : POSITION; // The position of the vertex in local space
-  float2 Uv : TEXCOORD0; // The UV of the vertex, ranging from { 0, 0 } top left of the tile to { 1, 1 } bottom right
-
-  uint instanceId : SV_InstanceID; // The instance the vertex belongs to
-};
-
-struct VertexOut
-{
-  float4 PosH : SV_POSITION;
-  float2 TileUv : TEXCOORD0;                  // UV within the tile, used to calculate which pixel of the tile to draw
-  nointerpolation uint TileIdx : TEXCOORD1;   // The index of the tile in the tile data
-};
 
 // Convert a index into a 2D coordinate.
 uint2 index_to_coord(uint tileIdx, uint width)
@@ -68,18 +54,18 @@ uint2 index_to_coord(uint tileIdx, uint width)
   return coord;
 }
 
-float4 calculate_vertex_position(VertexIn vin)
+float4 calculate_vertex_position(float2 localPos, uint instanceId)
 {
   // Calculate where on the screen the tile needs to go
   // The result holds 2D coordinate as indices
   // eg (x: 1, y: 3) -> tile on the 4th row, at 2nd column
-  uint2 screen_tile_coord_idx = index_to_coord(vin.instanceId, screen_tiles_per_row);
+  uint2 screen_tile_coord_idx = index_to_coord(instanceId, screen_tiles_per_row);
 
   // Calculate the position of this cell, starting from top left
   float2 pos = { -1, 1 }; // start from the top left
-  pos.x += vin.PosL.x * inv_tile_screen_size.x; // scale down to position to its size relative to the render target
+  pos.x += localPos.x * inv_tile_screen_size.x; // scale down to position to its size relative to the render target
   pos.x += (screen_tile_coord_idx.x * inv_tile_screen_size.x); // offset the vertex based on the current instance we're rendering
-  pos.y += vin.PosL.y * inv_tile_screen_size.y;
+  pos.y += localPos.y * inv_tile_screen_size.y;
   pos.y -= (screen_tile_coord_idx.y * inv_tile_screen_size.y);
 
   pos.x += screen_pixel_offset.x * inv_pixel_screen_size.x;
@@ -109,7 +95,7 @@ uint load_tile_index(uint instanceId)
 
   // Using the above example, we'd expect to have the following
   // tile_idx_offset == 0 (as 1 & ~3 == 0)
-  // result == { 10, 10, 11, 11 } == 0x0B0B0A0A <-- array of 4 bytes, 1 index per byte, little endian
+  // result == { 10, 10, 11, 11 } == 0x0A0A0B0B <-- array of 4 bytes, 1 index per byte
 
   uint byte_offset = instanceId & 3; // limit to the value { 0, 1, 2, 3 }
   uint bit_offset = byte_offset * 8;
@@ -123,28 +109,10 @@ uint load_tile_index(uint instanceId)
   tile_idx &= 0x000000FF;
 
   // Using the above example, we'd expect the following
-  // tile_idx == 0x0B0B0A (after shift)
+  // tile_idx == 0x0A0B0B (after shift)
   // tile_idx == 0x0A == 10 (after mask)
   return tile_idx;
 }
-
-VertexOut VSMain(VertexIn vin)
-{
-  VertexOut vout;
-
-  vout.PosH = calculate_vertex_position(vin);
-  vout.TileUv = vin.Uv;
-  vout.TileIdx = load_tile_index(vin.instanceId);
-
-  return vout;
-}
-
-struct PS_INPUT
-{
-  float4 PosH : SV_POSITION;
-  float2 TileUv : TEXCOORD0;
-  nointerpolation uint TileIdx : TEXCOORD1;
-};
 
 // Decode the colour index (0-3) of a single pixel of a tile stored in 2bpp format
 uint load_color_index(uint tileIdx, uint2 pixel)
@@ -152,27 +120,68 @@ uint load_color_index(uint tileIdx, uint2 pixel)
   // Every row of a tile is 2 bytes, so the row always starts at an even offset
   // Meaning both bytes of the row are always in the same 4 byte aligned word
   uint row_offset = tileIdx * NUM_BYTES_PER_TILE + pixel.y * NUM_BYTES_PER_TILE_ROW;
+
+  // ByteAddressBuffer loads must be 4 byte aligned, so clearing the lowest 2 bits of the offset
+  // rounds it down to the start of the 4 byte word holding the row.
+  // eg. row_offset 6 -> 6 & ~3 == 4, which loads bytes 4, 5, 6 and 7
   uint word = TileData.Load(row_offset & ~3);
-  uint row = word >> ((row_offset & 3) * 8);
+
+  // row_offset & 3 is where the row starts inside that word, in bytes. Because the row starts at an even offset, that's always 0 or 2.
+  // Multiplying by 8 turns it into bits, shifting by that moves the row's 2 bytes down to the lowest 16 bits.
+  // Buffers are little-endian, so the byte at the lowest address ends up in the lowest bits.
+  // eg. row_offset 6 -> (6 & 3) * 8 == 16, so bytes 6 and 7 are shifted down into bits 0-15
+  // The bits above 15 may still hold other data, but they're never read below
+  uint row = word >> ((row_offset & 3) * NUM_BITS_PER_BYTE);
 
   // After the shift, bits 0-7 hold the low bitplane and bits 8-15 hold the high bitplane
   // The leftmost pixel is stored in the most significant bit of each bitplane
   uint bit = (TILE_SIZE_PX - 1) - pixel.x;
   uint low_bit = (row >> bit) & 1;
-  uint high_bit = (row >> (8 + bit)) & 1;
+  uint high_bit = (row >> (NUM_BITS_PER_BYTE + bit)) & 1;
 
   return (high_bit << 1) | low_bit;
 }
 
-float4 PSMain(PS_INPUT pin) : SV_Target
+struct VertexIn
+{
+  float2 LocalPos : POSITION;       // The position of the vertex in local space
+  float2 Uv : TEXCOORD0;            // The UV of the vertex, ranging from { 0, 0 } top left of the tile to { 1, 1 } bottom right
+
+  uint instanceId : SV_InstanceID;  // The instance the vertex belongs to
+};
+
+struct PixelIn
+{
+  float4 PosH : SV_POSITION;
+  float2 TileUv : TEXCOORD0;
+  nointerpolation uint TileIdx : TEXCOORD1;
+};
+
+PixelIn VSMain(VertexIn vin)
+{
+  PixelIn vout;
+
+  vout.PosH = calculate_vertex_position(vin.LocalPos, vin.instanceId);
+  vout.TileUv = vin.Uv;
+  vout.TileIdx = load_tile_index(vin.instanceId);
+
+  return vout;
+}
+
+float4 sample_bg_color(uint tileIdx, float2 uv)
 {
   // Calculate which pixel of the tile we're drawing
-  uint2 pixel = min(uint2(pin.TileUv * TILE_SIZE_PX), TILE_SIZE_PX - 1);
+  uint2 pixel = min(uint2(uv * TILE_SIZE_PX), TILE_SIZE_PX - 1);
 
   // Look up the colour index of the pixel, convert it to a shade using the palette register
   // then look up the colour of that shade in background colour palette 0
-  uint color_idx = load_color_index(pin.TileIdx, pixel);
+  uint color_idx = load_color_index(tileIdx, pixel);
   uint shade = apply_palette_register(palette, color_idx);
+  
+  return float4(bg_color(0, shade));
+}
 
-  return float4(bg_color(0, shade).rgb, 1.0f);
+float4 PSMain(PixelIn pin) : SV_Target
+{
+  return sample_bg_color(pin.TileIdx, pin.TileUv);
 }

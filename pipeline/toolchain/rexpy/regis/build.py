@@ -32,6 +32,10 @@ class NinjaProject:
   def dependencies(self, config : str):
     return self.json_blob['configs'][config.lower()]["dependencies"]
 
+  def is_header_only(self, config : str):
+    # Header only projects don't have a ninja file as there's nothing to build
+    return self.ninja_file(config) == ""
+
   def clean(self, config : str, buildDependencies : bool, verboseOutput = False):
     ninja_path = tool_paths_dict["ninja_path"]
     regis.diagnostics.log_info(f'Cleaning intermediates')
@@ -42,6 +46,10 @@ class NinjaProject:
 
     if buildDependencies:
       self._clean_dependencies(config, verboseOutput)
+
+    if self.is_header_only(config):
+      regis.diagnostics.log_info(f"{self.project_name} is header only, nothing to clean")
+      return 0
 
     cmd = f"{ninja_path} -f {self.ninja_file(config)} -t clean"
 
@@ -64,6 +72,10 @@ class NinjaProject:
     # make sure to build the dependencies first
     if buildDependencies:
       r |= self._build_dependencies(config, verboseOutput)
+
+    if self.is_header_only(config):
+      regis.diagnostics.log_info(f"{self.project_name} is header only, nothing to build")
+      return r
 
     regis.diagnostics.log_info(f"Building: {self.project_name} - {config}")
 

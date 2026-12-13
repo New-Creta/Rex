@@ -81,6 +81,7 @@ namespace rex
   public:
     EventDispatcher()
       : EventDispatcherBase(sizeof(EventType))
+      , m_internal_id_counter(0)
     {}
 
     // dispatch an event over all the internal functions
@@ -121,7 +122,7 @@ namespace rex
         [id](const EventDispatcherFunc<EventType>& func)
         {
           return func.id() == id;
-        }));
+        }), m_functions.end());
     }
   private:
     rsl::vector<EventDispatcherFunc<EventType>> m_functions;

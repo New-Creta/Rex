@@ -15,11 +15,14 @@ namespace rex
 		Keyboard,
 		Mouse,
 	};
-	// Pressed is not here as that's determined by the tick count of a key state
+	// Specifies when an action gets triggered
+	// The first frame an input is pressed both Pressed and Down are triggered, in that order
+	// All following frames the input is held only Down gets triggered
 	enum class InputActionType
 	{
-		Down,
-		Up,
+		Pressed,	// only the first frame the input is pressed
+		Down,			// every frame the input is held, including the first
+		Up,				// the frame the input is released
 	};
 
 	// This is all the data you need to determine what kind of input happened

@@ -29,6 +29,13 @@ namespace pokemon
 
 	void FrameProgram::add_delay_frames(s32 numFrames)
 	{
+		// TEMP: skip all intentional delays to compare transition speed against the original timings. Revert this.
+		constexpr bool g_skip_delays = true;
+		if constexpr (g_skip_delays)
+		{
+			return;
+		}
+
 		add([numFrames](s32 numFramesWaited) { return numFramesWaited < numFrames ? StepResult::Wait : StepResult::Next; });
 	}
 

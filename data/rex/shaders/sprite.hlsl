@@ -50,7 +50,7 @@ StructuredBuffer<PerInstanceData> instance_data : register(t0, RENDER_PASS_REGIS
 
 struct VertexIn
 {
-  float3 PosL : POSITION;             // The position of the vertex in local space. This should always be one of the corners of the screen
+  float3 LocalPos : POSITION;             // The position of the vertex in local space. This should always be one of the corners of the screen
   float2 Uv : TEXCOORD0;              
   uint InstanceId : SV_InstanceID;
 };
@@ -67,7 +67,7 @@ float4 calculate_vertex_position(VertexIn vin)
   VertexOut vout;
 
   // Scale the vertex position from NDC -> (0, 1)
-  float2 scaled_vertex_pos = vin.PosL.xy;
+  float2 scaled_vertex_pos = vin.LocalPos.xy;
   scaled_vertex_pos *= 0.5f;
   scaled_vertex_pos += 0.5f;
   
@@ -90,7 +90,7 @@ float4 calculate_vertex_position(VertexIn vin)
   pos.y -= (instance_data[vin.InstanceId].position.y * inv_vintage_pixel_screen_size.y); // offset the vertex to where we want on screen
     
   // Store the Z value as well, as it'll be used to draw the background over the sprite if required
-  return float4(pos, vin.PosL.z, 1.0f);
+  return float4(pos, vin.LocalPos.z, 1.0f);
 }
 
 float2 calculate_vertex_uv(VertexIn vin)

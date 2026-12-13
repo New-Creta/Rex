@@ -70,6 +70,8 @@ namespace pokemon
 		add_delay3(program);
 		program.add_instant([this, &hw]()
 			{
+				m_ctx.palettes.run_default();
+
 				// LoadTextBoxTilePatterns and LoadFontTilePatterns
 				m_ctx.gfx.load_into_vram(hw, vram::vChars2 + tiles(0x60), "Pokemon/gfx/font/font_extra.png");
 				m_ctx.gfx.load_into_vram(hw, vram::vFont, "Pokemon/gfx/font/font.png");

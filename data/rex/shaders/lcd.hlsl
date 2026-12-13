@@ -5,6 +5,7 @@
 // Every pixel on the render target figures out which Game Boy pixel it represents
 // and then calculates that pixel's colour from video memory, OAM and the LCD registers.
 // There are no textures, everything is decoded from the Game Boy's native formats.
+// When the frame comes from a Super Game Boy, the colour palette of every pixel is picked by the 8x8 cell of the screen it's in.
 
 // All video memory, laid out like LcdFrame in lcd_frame.h
 ByteAddressBuffer Lcd : register(t0, RENDER_PASS_REGISTER_SPACE);
@@ -21,6 +22,11 @@ static const uint TILE_DATA_OFFSET = 0;                                       //
 static const uint BG_MAPS_OFFSET = TILE_DATA_OFFSET + 384 * 16;               // $9800-$9FFF, 2 maps of 32x32 tiles
 static const uint OAM_OFFSET = BG_MAPS_OFFSET + 2 * 32 * 32;                  // 40 sprites of 4 bytes
 static const uint LINE_REGISTERS_OFFSET = OAM_OFFSET + 40 * 4;                // 8 bytes per scanline
+static const uint SGB_ATTRIBUTES_OFFSET = LINE_REGISTERS_OFFSET + 144 * 8;     // 20x18 cells of 1 byte
+static const uint SGB_ENABLED_OFFSET = SGB_ATTRIBUTES_OFFSET + 20 * 18;        // 4 bytes, non zero on a Super Game Boy
+
+static const uint SGB_ATTRIBUTE_MAP_WIDTH = 20;
+static const uint SGB_CELL_SIZE_PX = 8;
 
 static const uint NUM_OAM_ENTRIES = 40;
 static const uint MAX_SPRITES_PER_LINE = 10;
@@ -61,7 +67,7 @@ struct LineRegisters
 
 struct VertexIn
 {
-  float2 PosL : POSITION; // Full screen quad, in NDC
+  float2 LocalPos : POSITION; // Full screen quad, in NDC
   float2 Uv : TEXCOORD0;
 };
 
@@ -73,7 +79,7 @@ struct VertexOut
 VertexOut VSMain(VertexIn vin)
 {
   VertexOut vout;
-  vout.PosH = float4(vin.PosL, 0.0f, 1.0f);
+  vout.PosH = float4(vin.LocalPos, 0.0f, 1.0f);
   return vout;
 }
 
@@ -135,6 +141,14 @@ uint bg_map_color_index(uint mapIdx, uint2 mapCoord, uint lcdc)
   return load_color_index(bg_tile_id_to_vram_idx(tile_id, lcdc), mapCoord.x % 8, mapCoord.y % 8);
 }
 
+// The Super Game Boy palette (0-3) of the 8x8 cell a pixel of the screen is in.
+// The attribute map is fixed to the screen, so the pixel is used as is, without applying any scrolling
+uint region_palette(uint2 pixel)
+{
+  uint2 cell = pixel / SGB_CELL_SIZE_PX;
+  return load_byte(SGB_ATTRIBUTES_OFFSET + cell.y * SGB_ATTRIBUTE_MAP_WIDTH + cell.x);
+}
+
 float4 PSMain(VertexOut pin) : SV_Target
 {
   // Figure out which pixel of the Game Boy screen we're drawing
@@ -143,17 +157,22 @@ float4 PSMain(VertexOut pin) : SV_Target
 
   LineRegisters regs = load_line_registers(pixel.y);
 
+  // On a Super Game Boy, the cell the pixel is in picks the background palette.
+  // Otherwise the background always uses palette 0, the only one an original Game Boy has
+  bool sgb_enabled = Lcd.Load(SGB_ENABLED_OFFSET) != 0;
+  uint bg_palette_idx = sgb_enabled ? region_palette(pixel) : 0;
+
   // While the LCD is off, nothing gets drawn
   if (!(regs.lcdc & LCDC_ENABLE))
   {
-    return bg_color(0, 0);
+    return bg_color(bg_palette_idx, 0);
   }
 
   // -----------------------------------------
   // Background and window
   // -----------------------------------------
   uint bg_color_idx = 0;
-  float4 color = bg_color(0, 0);
+  float4 color = bg_color(bg_palette_idx, 0);
   if (regs.lcdc & LCDC_BG_ENABLE)
   {
     bool in_window = (regs.lcdc & LCDC_WINDOW_ENABLE) && pixel.y >= regs.wy && pixel.x + 7 >= regs.wx;
@@ -170,7 +189,7 @@ float4 PSMain(VertexOut pin) : SV_Target
       bg_color_idx = bg_map_color_index(map_idx, map_coord, regs.lcdc);
     }
 
-    color = bg_color(0, apply_palette_register(regs.bgp, bg_color_idx));
+    color = bg_color(bg_palette_idx, apply_palette_register(regs.bgp, bg_color_idx));
   }
 
   // -----------------------------------------
@@ -237,7 +256,14 @@ float4 PSMain(VertexOut pin) : SV_Target
     {
       bool use_obp1 = (best_attributes & OAM_OBP1) != 0;
       uint palette_register = use_obp1 ? regs.obp1 : regs.obp0;
-      color = obj_color(use_obp1 ? 1 : 0, apply_palette_register(palette_register, best_color_idx));
+      uint shade = apply_palette_register(palette_register, best_color_idx);
+
+      // The Super Game Boy only sees the shades the LCD outputs, it can't tell sprites and the background apart.
+      // So a sprite gets the background palette of the cell it's in, rOBP0 and rOBP1 only pick the shade.
+      // Without a Super Game Boy, sprites using rOBP0 use sprite palette 0 and sprites using rOBP1 use sprite palette 1
+      color = sgb_enabled
+        ? bg_color(bg_palette_idx, shade)
+        : obj_color(use_obp1 ? 1 : 0, shade);
     }
   }
 

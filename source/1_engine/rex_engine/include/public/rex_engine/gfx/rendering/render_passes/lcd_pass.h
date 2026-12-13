@@ -21,13 +21,14 @@ namespace rex
 		};
 
 		// Draws a full Game Boy frame (background, window and sprites) from an LcdFrame.
-		// The frame gets uploaded to the GPU as is and the pixel shader decodes it, the same way the LCD would.
+		// The frame lives on the GPU as is and the pixel shader decodes it, the same way the LCD would.
 		class LcdPass : public RenderPass
 		{
 		public:
 			LcdPass(const LcdPassCreationInfo& creationInfo);
 
-			void render(RenderContext* renderCtx, const LcdFrame& frame);
+			// Upload the parts of the frame that changed, clear the changes and draw the frame
+			void render(RenderContext* renderCtx, const LcdFrame& frame, LcdFrameChanges& changes);
 
 		private:
 			RenderPassDesc create_desc(const LcdPassCreationInfo& creationInfo) const;
@@ -42,8 +43,10 @@ namespace rex
 			rsl::unique_ptr<IndexBuffer> m_quad_ib_gpu;
 
 			rsl::unique_ptr<ConstantBuffer> m_metadata_cb;
-			// The LcdFrame, copied to the GPU every frame
+			// The GPU's copy of the LcdFrame, only the parts that changed get uploaded
 			rsl::unique_ptr<UnorderedAccessBuffer> m_lcd_gpu;
+			// The frame the GPU's copy was uploaded from, a different frame needs to be uploaded in full
+			const LcdFrame* m_uploaded_frame;
 
 			RenderTargetBase* m_render_target;
 		};

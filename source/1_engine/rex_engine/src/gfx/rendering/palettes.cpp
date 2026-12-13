@@ -66,6 +66,15 @@ namespace rex
 			return glm::vec4(internal::srgb_to_linear(red), internal::srgb_to_linear(green), internal::srgb_to_linear(blue), 1.0f);
 		}
 
+		glm::vec4 rgb555_to_linear_color(u8 red, u8 green, u8 blue)
+		{
+			REX_ASSERT_X(red <= 31 && green <= 31 && blue <= 31, "Channels of a 5 bit colour range from 0 to 31, found ({}, {}, {})", red, green, blue);
+
+			// Scale 0-31 up to 0-255 by repeating the top bits in the bottom bits, so 0 maps to 0 and 31 maps to 255
+			auto expand = [](u8 channel) { return static_cast<u8>((channel << 3) | (channel >> 2)); };
+			return srgb_to_linear_color(expand(red), expand(green), expand(blue));
+		}
+
 		ScreenPalettes load_screen_palettes(rsl::string_view filepath)
 		{
 			rex::json::json content = rex::json::read_from_file(filepath);

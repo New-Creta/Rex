@@ -1,3 +1,6 @@
+import os
+import sys
+
 import regis.run_clang_tools
 import regis.diagnostics
 import argparse

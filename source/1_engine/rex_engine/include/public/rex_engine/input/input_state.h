@@ -24,7 +24,10 @@ namespace rex
 	private:
 		void on_os_key_down(const OSKeyDown& ev);
 		void on_os_key_up(const OSKeyUp& ev);
-		
+		// When the window loses focus, the OS sends key releases to the newly focused window instead
+		// so all keys are released to make sure none of them stay held
+		void release_all_keys();
+
 	private:
 		rsl::unordered_map<KeyCode, s32> m_key_states;
 	};
