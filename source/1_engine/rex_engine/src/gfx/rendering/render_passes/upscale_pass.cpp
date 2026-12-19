@@ -1,4 +1,4 @@
-#include "rex_engine/gfx/rendering/render_passes/composite_pass.h"
+#include "rex_engine/gfx/rendering/render_passes/upscale_pass.h"
 
 #include "rex_engine/gfx/system/resource_manager.h"
 #include "rex_engine/gfx/system/shader_library.h"
@@ -14,20 +14,22 @@ namespace rex
 {
 	namespace gfx
 	{
-		struct CompositePassVertex
+		struct UpscalePassVertex
 		{
 			glm::vec2 pos;
-			glm::vec2 uv;
 		};
 
-		// Layout must match the CompositeMetaData cbuffer in composite_pass.hlsl
-		struct CompositeMetaData
+		// Every constant buffer takes up 256 bytes anyway
+		// so we store precalculated values as well, letting the shader multiply instead of divide
+		// Layout must match the UpscaleMetaData cbuffer in upscale_pass.hlsl
+		struct UpscaleMetaData
 		{
-			glm::vec2 dst_rect_top_left; // in pixels of the destination
-			glm::vec2 dst_rect_size;     // in pixels of the destination
+			glm::vec2 dst_rect_top_left;        // in pixels of the destination
+			glm::vec2 dst_rect_size;            // in pixels of the destination
+			glm::vec2 src_pixels_per_dst_pixel; // src_size / dst_rect_size, so 1 / scale
 		};
 
-		CompositePass::CompositePass(const CompositePassCreationInfo& creationInfo)
+		UpscalePass::UpscalePass(const UpscalePassCreationInfo& creationInfo)
 			: RenderPass(create_desc(creationInfo))
 			, m_src_shader_resource_view(nullptr)
 			, m_src_render_target_texture(creationInfo.src_render_target)
@@ -38,7 +40,7 @@ namespace rex
 			init(creationInfo);
 		}
 
-		void CompositePass::render(rex::gfx::RenderContext* renderCtx)
+		void UpscalePass::render(rex::gfx::RenderContext* renderCtx)
 		{
 			// The back buffer render target doesn't track resizes, so query the size from the gal instead
 			const s32 dst_width = gal::instance()->back_buffer_width();
@@ -64,11 +66,11 @@ namespace rex
 			renderCtx->draw_indexed(m_tiles_ib_gpu->count(), 0, 0, 0);
 		}
 
-		RenderPassDesc CompositePass::create_desc(const CompositePassCreationInfo& creationInfo) const
+		RenderPassDesc UpscalePass::create_desc(const UpscalePassCreationInfo& creationInfo) const
 		{
 			RenderPassDesc desc{};
 
-			desc.name = "Composite Pass";
+			desc.name = "Upscale Pass";
 
 			desc.pso_desc.output_merger.raster_state = rex::gfx::gal::instance()->common_raster_state(rex::gfx::CommonRasterState::DefaultDepth);
 
@@ -77,20 +79,19 @@ namespace rex
 
 			// Assign the shaders used for the tile renderer
 			rex::scratch_string engine_shaders = rex::path::join(rex::engine::instance()->engine_root(), "shaders");
-			desc.pso_desc.shader_pipeline.vs = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "composite_pass.hlsl"), rex::gfx::ShaderType::Vertex);
-			desc.pso_desc.shader_pipeline.ps = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "composite_pass.hlsl"), rex::gfx::ShaderType::Pixel);
+			desc.pso_desc.shader_pipeline.vs = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "upscale_pass.hlsl"), rex::gfx::ShaderType::Vertex);
+			desc.pso_desc.shader_pipeline.ps = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "upscale_pass.hlsl"), rex::gfx::ShaderType::Pixel);
 
 			desc.pso_desc.input_layout =
 			{
 				// Per vertex data
-				rex::gfx::InputLayoutElementDesc{ rex::gfx::ShaderSemantic::Position, rex::gfx::ShaderArithmeticType::Float2 },
-				rex::gfx::InputLayoutElementDesc{ rex::gfx::ShaderSemantic::TexCoord, rex::gfx::ShaderArithmeticType::Float2 },
+				rex::gfx::InputLayoutElementDesc{ rex::gfx::ShaderSemantic::Position, rex::gfx::ShaderArithmeticType::Float2 }
 			};
 
 			return desc;
 		}
 
-		void CompositePass::init(const CompositePassCreationInfo& creationInfo)
+		void UpscalePass::init(const UpscalePassCreationInfo& creationInfo)
 		{
 			auto render_ctx = rex::gfx::gal::instance()->new_render_ctx();
 
@@ -99,27 +100,27 @@ namespace rex
 			init_shader_params(creationInfo);
 		}
 
-		void CompositePass::init_vb(RenderContext* renderCtx)
+		void UpscalePass::init_vb(RenderContext* renderCtx)
 		{
 			// Init the vertex buffer
 			const s32 num_vertices_per_tile = 4;
 
-			rsl::array<CompositePassVertex, num_vertices_per_tile> tile_vertices{};
+			rsl::array<UpscalePassVertex, num_vertices_per_tile> tile_vertices{};
 
-			tile_vertices[0] = CompositePassVertex{ glm::vec2(-1, 1),                glm::vec2(0.0f, 0.0f) };
-			tile_vertices[1] = CompositePassVertex{ glm::vec2(1,	1),               glm::vec2(1.0f, 0.0f) };
-			tile_vertices[2] = CompositePassVertex{ glm::vec2(-1,	-1),							 glm::vec2(0.0f, 1.0f) };
-			tile_vertices[3] = CompositePassVertex{ glm::vec2(1,	-1),							 glm::vec2(1.0f, 1.0f) };
+			tile_vertices[0] = UpscalePassVertex{ glm::vec2(-1, 1),  };
+			tile_vertices[1] = UpscalePassVertex{ glm::vec2(1,	1),  };
+			tile_vertices[2] = UpscalePassVertex{ glm::vec2(-1,	-1), };
+			tile_vertices[3] = UpscalePassVertex{ glm::vec2(1,	-1), };
 
 			if (!m_tiles_vb_gpu)
 			{
-				m_tiles_vb_gpu = rex::gfx::gal::instance()->create_vertex_buffer(num_vertices_per_tile, sizeof(CompositePassVertex));
+				m_tiles_vb_gpu = rex::gfx::gal::instance()->create_vertex_buffer(num_vertices_per_tile, sizeof(UpscalePassVertex));
 			}
 
-			renderCtx->update_buffer(m_tiles_vb_gpu.get(), tile_vertices.data(), tile_vertices.size() * sizeof(CompositePassVertex));
+			renderCtx->update_buffer(m_tiles_vb_gpu.get(), tile_vertices.data(), tile_vertices.size() * sizeof(UpscalePassVertex));
 			renderCtx->transition_buffer(m_tiles_vb_gpu.get(), rex::gfx::ResourceState::VertexAndConstantBuffer);
 		}
-		void CompositePass::init_ib(RenderContext * renderCtx)
+		void UpscalePass::init_ib(RenderContext * renderCtx)
 		{
 			const s32 num_indices_per_tile = 6;
 			rsl::array<u16, 6> tile_ib{};
@@ -139,21 +140,19 @@ namespace rex
 			renderCtx->update_buffer(m_tiles_ib_gpu.get(), tile_ib.data(), tile_ib.size() * sizeof(tile_ib[0]));
 			renderCtx->transition_buffer(m_tiles_ib_gpu.get(), rex::gfx::ResourceState::IndexBuffer);
 		}
-		void CompositePass::init_shader_params(const CompositePassCreationInfo& creationInfo)
+		void UpscalePass::init_shader_params(const UpscalePassCreationInfo& creationInfo)
 		{
 			m_src_shader_resource_view = gal::instance()->create_srv(creationInfo.src_render_target);
 
+			// No sampler is bound, the shader reads the source with Load so it's always nearest neighbour
+			// See upscale_pass.hlsl for why
 			set("src_texture", m_src_shader_resource_view);
 
-			// The default sampler uses point filtering, which keeps the source's pixels sharp when upscaling
-			rex::gfx::Sampler2D* default_sampler = rex::gfx::gal::instance()->common_sampler(rex::gfx::CommonSampler::Default2D);
-			set("default_sampler", default_sampler);
-
-			m_metadata_cb = gal::instance()->create_constant_buffer(sizeof(CompositeMetaData), "Composite Meta Data");
-			set("CompositeMetaData", m_metadata_cb.get());
+			m_metadata_cb = gal::instance()->create_constant_buffer(sizeof(UpscaleMetaData), "Upscale Meta Data");
+			set("UpscaleMetaData", m_metadata_cb.get());
 		}
 
-		void CompositePass::update_dst_rect(RenderContext* renderCtx, s32 dstWidth, s32 dstHeight)
+		void UpscalePass::update_dst_rect(RenderContext* renderCtx, s32 dstWidth, s32 dstHeight)
 		{
 			const s32 src_width = m_src_render_target_texture->width();
 			const s32 src_height = m_src_render_target_texture->height();
@@ -176,11 +175,13 @@ namespace rex
 			}
 
 			// Center the source on the destination, the top left is kept on a whole pixel so pixels don't get split
-			CompositeMetaData metadata{};
+			UpscaleMetaData metadata{};
 			metadata.dst_rect_top_left.x = static_cast<f32>((dstWidth - dst_rect_width) / 2);
 			metadata.dst_rect_top_left.y = static_cast<f32>((dstHeight - dst_rect_height) / 2);
 			metadata.dst_rect_size.x = static_cast<f32>(dst_rect_width);
 			metadata.dst_rect_size.y = static_cast<f32>(dst_rect_height);
+			metadata.src_pixels_per_dst_pixel.x = static_cast<f32>(src_width) / metadata.dst_rect_size.x;
+			metadata.src_pixels_per_dst_pixel.y = static_cast<f32>(src_height) / metadata.dst_rect_size.y;
 
 			renderCtx->update_buffer(m_metadata_cb.get(), &metadata, sizeof(metadata));
 			renderCtx->transition_buffer(m_metadata_cb.get(), ResourceState::VertexAndConstantBuffer);

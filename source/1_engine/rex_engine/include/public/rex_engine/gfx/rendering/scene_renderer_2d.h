@@ -10,7 +10,7 @@
 
 #include "rex_engine/gfx/rendering/render_passes/sprite_pass.h"
 #include "rex_engine/gfx/rendering/render_passes/background_pass.h"
-#include "rex_engine/gfx/rendering/render_passes/composite_pass.h"
+#include "rex_engine/gfx/rendering/render_passes/upscale_pass.h"
 #include "rex_engine/gfx/rendering/render_passes/lcd_pass.h"
 #include "rex_engine/gfx/rendering/palettes.h"
 #include "rex_engine/gfx/rendering/lcd_frame.h"
@@ -63,7 +63,7 @@ namespace rex
 			// Passes of this renderer
 			rsl::unique_ptr<BlockRenderPass> m_block_render_pass;
 			rsl::unique_ptr<SpritePass> m_animated_sprites_pass;
-			rsl::unique_ptr<CompositePass> m_composite_pass;
+			rsl::unique_ptr<UpscalePass> m_upscale_pass;
 			rsl::unique_ptr<LcdPass> m_lcd_pass;
 
 			// The colour palettes, shared by all passes

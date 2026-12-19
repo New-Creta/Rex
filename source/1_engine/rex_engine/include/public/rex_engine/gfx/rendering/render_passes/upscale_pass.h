@@ -10,7 +10,7 @@ namespace rex
 {
 	namespace gfx
 	{
-		struct CompositePassCreationInfo
+		struct UpscalePassCreationInfo
 		{
 			RenderTargetBase* src_render_target;
 			RenderTargetBase* dst_render_target;
@@ -20,21 +20,21 @@ namespace rex
 		// The source is upscaled with point sampling, keeping its aspect ratio.
 		// When the destination is big enough, the source is scaled by a whole number, so every source pixel covers the same amount of destination pixels.
 		// The area of the destination not covered by the source is filled with black.
-		class CompositePass : public RenderPass
+		class UpscalePass : public RenderPass
 		{
 		public:
-			CompositePass(const CompositePassCreationInfo& creationInfo);
+			UpscalePass(const UpscalePassCreationInfo& creationInfo);
 
 			void render(rex::gfx::RenderContext* renderCtx);
 
 		private:
-			RenderPassDesc create_desc(const CompositePassCreationInfo& creationInfo) const;
+			RenderPassDesc create_desc(const UpscalePassCreationInfo& creationInfo) const;
 
-			void init(const CompositePassCreationInfo& creationInfo);
+			void init(const UpscalePassCreationInfo& creationInfo);
 
 			void init_vb(RenderContext* renderCtx);
 			void init_ib(RenderContext* renderCtx);
-			void init_shader_params(const CompositePassCreationInfo& creationInfo);
+			void init_shader_params(const UpscalePassCreationInfo& creationInfo);
 
 			// Calculate where on the destination the source gets drawn and upload it to the gpu
 			void update_dst_rect(RenderContext* renderCtx, s32 dstWidth, s32 dstHeight);

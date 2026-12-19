@@ -34,7 +34,7 @@ namespace rex
 			, m_lcd_changes(nullptr)
 		{
 			// Everything is drawn at the Game Boy's native resolution
-			// The composite pass upscales it to the back buffer afterwards
+			// The upscale pass upscales it to the back buffer afterwards
 			m_render_target = rex::gfx::gal::instance()->create_render_target(
 				lcd::g_screen_width_px,
 				lcd::g_screen_height_px,
@@ -65,11 +65,11 @@ namespace rex
 			// draw the UI
 			//m_ui_pass = rex::gfx::renderer::instance()->add_render_pass(rsl::make_unique<UiPass>());
 
-			// composite the final render target based on input of above
-			CompositePassCreationInfo compositepass_creation_info{};
-			compositepass_creation_info.dst_render_target = rex::gfx::gal::instance()->backbuffer_rendertarget();
-			compositepass_creation_info.src_render_target = m_render_target.get();
-			m_composite_pass = rsl::make_unique<CompositePass>(compositepass_creation_info);
+			// upscale the final render target onto the back buffer
+			UpscalePassCreationInfo upscalepass_creation_info{};
+			upscalepass_creation_info.dst_render_target = rex::gfx::gal::instance()->backbuffer_rendertarget();
+			upscalepass_creation_info.src_render_target = m_render_target.get();
+			m_upscale_pass = rsl::make_unique<UpscalePass>(upscalepass_creation_info);
 
 			// draws a Game Boy frame directly from video memory
 			LcdPassCreationInfo lcdpass_creation_info{};
@@ -108,7 +108,7 @@ namespace rex
 		{
 			auto render_ctx = gal::instance()->new_render_ctx(nullptr, "2D Scene Render");
 
-			// The back buffer doesn't need clearing, the composite pass writes every one of its pixels
+			// The back buffer doesn't need clearing, the upscale pass writes every one of its pixels
 			render_ctx->transition_buffer(m_render_target.get(), ResourceState::RenderTarget);
 			render_ctx->set_render_target(m_render_target.get());
 			render_ctx->clear_render_target(m_render_target.get());
@@ -133,7 +133,7 @@ namespace rex
 				render_dynamic_animations(render_ctx.get());
 			}
 
-			m_composite_pass->render(render_ctx.get());
+			m_upscale_pass->render(render_ctx.get());
 		}
 
 		SpriteRenderProxy* SceneRenderer2D::create_sprite_proxy()
