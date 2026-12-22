@@ -17,12 +17,14 @@ namespace pokemon
 		};
 
 		// dbsprite: x tile, y tile, x pixel, y pixel, tile, attributes
-		void write_oam(u8* dst, const OamData& data)
+		rex::gfx::OamEntry to_oam_entry(const OamData& data)
 		{
-			dst[0] = static_cast<u8>(data.y_tile * 8);
-			dst[1] = static_cast<u8>(data.x_tile * 8);
-			dst[2] = data.tile;
-			dst[3] = data.attributes;
+			rex::gfx::OamEntry entry{};
+			entry.y = static_cast<u8>(data.y_tile * 8);
+			entry.x = static_cast<u8>(data.x_tile * 8);
+			entry.tile = data.tile;
+			entry.attributes = data.attributes;
+			return entry;
 		}
 
 		// GameFreakLogoOAMData, engine/movie/splash.asm
@@ -125,7 +127,7 @@ namespace pokemon
 						return StepResult::Next;
 					}
 
-					if (hw.wShadowOAM[0] == 160)
+					if (hw.oam_entry(0).y == 160)
 					{
 						return StepResult::Next;
 					}
@@ -133,9 +135,7 @@ namespace pokemon
 
 				for (s32 i = 0; i < 4; ++i)
 				{
-					u8* sprite = hw.shadow_oam_sprite(i);
-					sprite[0] += 4;
-					sprite[1] -= 4;
+					hw.move_oam_entry(i, -4, 4);
 				}
 				return StepResult::Wait;
 			});
@@ -145,7 +145,7 @@ namespace pokemon
 			{
 				for (s32 i = 0; i < 4; ++i)
 				{
-					*hw.shadow_oam_sprite(i) = 160;
+					hw.write_oam_entry_y(i, 160);
 				}
 			});
 
@@ -154,8 +154,10 @@ namespace pokemon
 		{
 			program.add_instant([&hw]()
 				{
-					// rrc [hl] twice
-					hw.rOBP0 = static_cast<u8>((hw.rOBP0 >> 2) | (hw.rOBP0 << 6));
+					// rrc [hl] twice: rotates the register 2 bits to the right.
+					// Every colour index takes the shade colour index + 1 had, colour index 3 takes the shade colour index 0 had
+					const rex::gfx::PaletteRegister old_palette = hw.registers().rOBP0;
+					hw.registers().rOBP0 = rex::gfx::PaletteRegister::from_shades(old_palette.color0_shade, old_palette.color3_shade, old_palette.color2_shade, old_palette.color1_shade);
 				});
 			add_check_for_user_interruption(program, joypad, 10, g_shooting_star_interrupted_label);
 		}
@@ -166,7 +168,7 @@ namespace pokemon
 			{
 				for (s32 i = 0; i < 24; ++i)
 				{
-					write_oam(hw.shadow_oam_sprite(i), g_small_stars_oam);
+					hw.write_oam_entry(i, to_oam_entry(g_small_stars_oam));
 				}
 				m_move_down_small_stars_oam_count = 0;
 			});
@@ -184,9 +186,7 @@ namespace pokemon
 
 					for (s32 i = 0; i < 4; ++i)
 					{
-						u8* sprite = hw.shadow_oam_sprite(20 + i);
-						sprite[0] = wave.coords[i][0];
-						sprite[1] = wave.coords[i][1];
+						hw.write_oam_entry_position(20 + i, wave.coords[i][1], wave.coords[i][0]);
 					}
 
 					if (m_move_down_small_stars_oam_count != 24)
@@ -203,12 +203,10 @@ namespace pokemon
 			}
 
 			// shift the existing OAM entries down to make room for the next wave
+			// the original copies $50 bytes, which is 20 entries, 4 entries further down
 			program.add_instant([&hw]()
 				{
-					for (s32 i = 0; i < 0x50; ++i)
-					{
-						hw.wShadowOAM[i] = hw.wShadowOAM[i + 4 * lcd::g_num_bytes_per_oam_entry];
-					}
+					hw.copy_oam_entries(0, 4, 20);
 				});
 		}
 
@@ -221,7 +219,7 @@ namespace pokemon
 				// IntroClearMiddleOfScreen: clear the area between the black bars
 				for (s32 i = 0; i < constants::g_screen_width_in_tiles * 10; ++i)
 				{
-					hw.coord(0, 4)[i] = 0;
+					hw.screen_tile_id(0, 4)[i] = 0;
 				}
 				hw.clear_sprites();
 			});
@@ -232,25 +230,26 @@ namespace pokemon
 	{
 		Hardware& hw = m_ctx.hw;
 
-		hw.rOBP0 = 0xf9;
-		hw.rOBP1 = 0xa4;
+		// $f9 and $a4 in the original
+		hw.registers().rOBP0 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light);
+		hw.registers().rOBP1 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_dark, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
 
 		// MoveAnimationTiles1 tile 3 (star, top left quadrant) and tile 19 (star, bottom left quadrant)
 		rsl::vector<u8> move_animation_tiles = m_ctx.gfx.load("Pokemon/gfx/battle/move_anim_1.png");
-		hw.copy_video_data(vram::vChars1 + tiles(0x20), move_animation_tiles.data() + tiles(3), tiles(1));
-		hw.copy_video_data(vram::vChars1 + tiles(0x21), move_animation_tiles.data() + tiles(19), tiles(1));
-		m_ctx.gfx.load_into_vram(hw, vram::vChars1 + tiles(0x22), "Pokemon/gfx/splash/falling_star.png");
+		hw.copy_tile_data(vram::vChars1 + tiles_to_bytes(0x20), move_animation_tiles.data() + tiles_to_bytes(3), tiles_to_bytes(1));
+		hw.copy_tile_data(vram::vChars1 + tiles_to_bytes(0x21), move_animation_tiles.data() + tiles_to_bytes(19), tiles_to_bytes(1));
+		m_ctx.gfx.load_into_vram(hw, vram::vChars1 + tiles_to_bytes(0x22), "Pokemon/gfx/splash/falling_star.png");
 
 		constexpr s32 num_logo_sprites = sizeof(g_game_freak_logo_oam_data) / sizeof(g_game_freak_logo_oam_data[0]);
 		for (s32 i = 0; i < num_logo_sprites; ++i)
 		{
-			write_oam(hw.shadow_oam_sprite(24 + i), g_game_freak_logo_oam_data[i]);
+			hw.write_oam_entry(24 + i, to_oam_entry(g_game_freak_logo_oam_data[i]));
 		}
 
 		constexpr s32 num_star_sprites = sizeof(g_game_freak_shooting_star_oam_data) / sizeof(g_game_freak_shooting_star_oam_data[0]);
 		for (s32 i = 0; i < num_star_sprites; ++i)
 		{
-			write_oam(hw.shadow_oam_sprite(i), g_game_freak_shooting_star_oam_data[i]);
+			hw.write_oam_entry(i, to_oam_entry(g_game_freak_shooting_star_oam_data[i]));
 		}
 	}
 
@@ -261,10 +260,12 @@ namespace pokemon
 		// Move the stars down, starting from wShadowOAMSprite23 going backwards
 		for (s32 i = 0; i < m_move_down_small_stars_oam_count; ++i)
 		{
-			++*hw.shadow_oam_sprite(23 - i);
+			hw.move_oam_entry(23 - i, 0, 1);
 		}
 
 		// Toggle the palette so that the lower star in the small stars tile blinks in and out.
-		hw.rOBP1 ^= 0b10100000;
+		// The original xors the register with %10100000, flipping the high bit of colour index 3 and colour index 2's shades
+		hw.registers().rOBP1.color3_shade ^= 0b10;
+		hw.registers().rOBP1.color2_shade ^= 0b10;
 	}
 }

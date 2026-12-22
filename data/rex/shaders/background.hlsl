@@ -117,7 +117,7 @@ uint load_tile_index(uint instanceId)
 // Decode the colour index (0-3) of a single pixel of a tile stored in 2bpp format
 uint load_color_index(uint tileIdx, uint2 pixel)
 {
-  // Every row of a tile is 2 bytes, so the row always starts at an even offset
+  // Every pixel row of a tile is 2 bytes, so the row always starts at an even offset
   // Meaning both bytes of the row are always in the same 4 byte aligned word
   uint row_offset = tileIdx * NUM_BYTES_PER_TILE + pixel.y * NUM_BYTES_PER_TILE_ROW;
 

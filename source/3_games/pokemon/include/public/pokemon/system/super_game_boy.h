@@ -53,25 +53,25 @@ namespace pokemon
 		Count
 	};
 
-	// PAL_SET packet: the 4 palettes the cells of the attribute map can pick from
+	// PAL_SET packet: the 4 palettes the attribute map can pick from
 	struct PalPacket
 	{
 		SgbPalette palettes[rex::gfx::sgb::g_num_palettes];
 	};
 
-	// ATTR_BLK control code: which cells of the screen a data set changes
+	// ATTR_BLK control code: which 8x8 pixel areas of the screen a data set changes
 	namespace attr_blk
 	{
-		constexpr u8 g_inside = 1 << 0;  // the cells inside of the rectangle
-		constexpr u8 g_border = 1 << 1;  // the cells on the edge of the rectangle
-		constexpr u8 g_outside = 1 << 2; // the cells outside of the rectangle
+		constexpr u8 g_inside = 1 << 0;  // the areas inside of the rectangle
+		constexpr u8 g_border = 1 << 1;  // the areas on the edge of the rectangle
+		constexpr u8 g_outside = 1 << 2; // the areas outside of the rectangle
 	}
 
-	// ATTR_BLK_DATA: a rectangle of cells and the palettes it gives the cells inside of it, on its edge and outside of it
-	// Coordinates are in cells (8x8 pixels) and inclusive
+	// ATTR_BLK_DATA: a rectangle of 8x8 pixel areas and the palettes it gives the areas inside of it, on its edge and outside of it
+	// Coordinates are in 8x8 pixel areas and inclusive
 	struct AttrBlkData
 	{
-		u8 control;          // which cells get changed, see attr_blk
+		u8 control;          // which areas get changed, see attr_blk
 		u8 inside_palette;   // 0-3
 		u8 border_palette;   // 0-3
 		u8 outside_palette;  // 0-3
@@ -95,10 +95,10 @@ namespace pokemon
 	}
 
 	// The Super Game Boy colours the picture the Game Boy's LCD outputs.
-	// It has 4 active colour palettes and splits the screen into 20x18 cells of 8x8 pixels, each cell picks 1 of the 4 palettes.
+	// It has 4 active colour palettes and an attribute map with a palette for every 8x8 pixel area of the screen, 20x18 in total.
 	// The game talks to it by sending packets, only the packets that change the colours are emulated:
 	// - PAL_SET: pick the 4 active palettes from the palettes the game sent when it booted
-	// - ATTR_BLK: pick the palette of rectangles of cells
+	// - ATTR_BLK: pick the palette of rectangles of 8x8 pixel areas
 	// Packets take effect straight away, the time it takes the original game to send them isn't emulated.
 	class SuperGameBoy
 	{

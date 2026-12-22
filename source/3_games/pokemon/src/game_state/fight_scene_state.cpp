@@ -15,11 +15,12 @@ namespace pokemon
 		constexpr s8 g_animation_end = 80; // ANIMATION_END
 
 		// FadePal6 - FadePal8, home/fade.asm (rBGP, rOBP0, rOBP1)
-		constexpr u8 g_fade_out_to_white_palettes[3][3] =
+		using rex::gfx::PaletteRegister;
+		constexpr PaletteRegister g_fade_out_to_white_palettes[3][3] =
 		{
-			{ ldpal(2,1,0,0), ldpal(2,0,0,0), ldpal(2,1,0,0) },
-			{ ldpal(1,0,0,0), ldpal(1,0,0,0), ldpal(1,0,0,0) },
-			{ ldpal(0,0,0,0), ldpal(0,0,0,0), ldpal(0,0,0,0) },
+			{ PaletteRegister::from_shades(2,1,0,0), PaletteRegister::from_shades(2,0,0,0), PaletteRegister::from_shades(2,1,0,0) },
+			{ PaletteRegister::from_shades(1,0,0,0), PaletteRegister::from_shades(1,0,0,0), PaletteRegister::from_shades(1,0,0,0) },
+			{ PaletteRegister::from_shades(0,0,0,0), PaletteRegister::from_shades(0,0,0,0), PaletteRegister::from_shades(0,0,0,0) },
 		};
 	}
 
@@ -90,10 +91,10 @@ namespace pokemon
 		program.add_instant([this, &hw]()
 			{
 				m_ctx.palettes.run(SetPal::NidorinoIntro);
-				const u8 palette = ldpal(SHADE_BLACK, SHADE_DARK, SHADE_LIGHT, SHADE_WHITE);
-				hw.rBGP = palette;
-				hw.rOBP0 = palette;
-				hw.rOBP1 = palette;
+				const PaletteRegister palette = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
+				hw.registers().rBGP = palette;
+				hw.registers().rOBP0 = palette;
+				hw.registers().rOBP1 = palette;
 				hw.hSCX = 0;
 				intro_copy_tiles(0);
 				m_base_coord_x = 0;
@@ -177,7 +178,7 @@ namespace pokemon
 				hw.clear_vram();
 				hw.gb_pal_normal();
 				hw.clear_sprites();
-				hw.rLCDC = g_lcdc_default;
+				hw.registers().rLCDC = g_lcdc_default;
 			});
 	}
 
@@ -189,7 +190,7 @@ namespace pokemon
 		{
 			for (s32 x = 0; x < 7; ++x)
 			{
-				*m_ctx.hw.coord(13 + x, 7 + y) = tilemap[y * 7 + x];
+				*m_ctx.hw.screen_tile_id(13 + x, 7 + y) = tilemap[y * 7 + x];
 			}
 		}
 	}
@@ -197,18 +198,19 @@ namespace pokemon
 	void FightSceneState::init_intro_nidorino_oam(s32 numColumns, s32 numRows)
 	{
 		u8 tile = 0;
-		u8* sprite = m_ctx.hw.shadow_oam_sprite(0);
+		s32 entry_idx = 0;
 		for (s32 column = 0; column < numColumns; ++column)
 		{
 			u8 y = m_base_coord_y;
 			for (s32 row = 0; row < numRows; ++row)
 			{
 				y += 8;
-				sprite[0] = y;
-				sprite[1] = m_base_coord_x;
-				sprite[2] = tile++;
-				sprite[3] = lcd::g_oam_behind_bg;
-				sprite += lcd::g_num_bytes_per_oam_entry;
+				rex::gfx::OamEntry sprite{};
+				sprite.y = y;
+				sprite.x = m_base_coord_x;
+				sprite.tile = tile++;
+				sprite.attributes = lcd::g_oam_behind_bg;
+				m_ctx.hw.write_oam_entry(entry_idx++, sprite);
 			}
 			m_base_coord_x += 8;
 		}
@@ -219,10 +221,11 @@ namespace pokemon
 		u8 tile = m_intro_nidorino_base_tile;
 		for (s32 i = 0; i < g_num_nidorino_tiles; ++i)
 		{
-			u8* sprite = m_ctx.hw.shadow_oam_sprite(i);
-			sprite[0] += m_base_coord_y;
-			sprite[1] += m_base_coord_x;
-			sprite[2] = tile++;
+			rex::gfx::OamEntry sprite = m_ctx.hw.oam_entry(i);
+			sprite.y = static_cast<u8>(sprite.y + m_base_coord_y);
+			sprite.x = static_cast<u8>(sprite.x + m_base_coord_x);
+			sprite.tile = tile++;
+			m_ctx.hw.write_oam_entry(i, sprite);
 		}
 	}
 
@@ -297,9 +300,9 @@ namespace pokemon
 		{
 			m_program.add_instant([this, &palettes]()
 				{
-					m_ctx.hw.rBGP = palettes[0];
-					m_ctx.hw.rOBP0 = palettes[1];
-					m_ctx.hw.rOBP1 = palettes[2];
+					m_ctx.hw.registers().rBGP = palettes[0];
+					m_ctx.hw.registers().rOBP0 = palettes[1];
+					m_ctx.hw.registers().rOBP1 = palettes[2];
 				});
 			m_program.add_delay_frames(8);
 		}

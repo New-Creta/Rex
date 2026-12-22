@@ -37,8 +37,8 @@ namespace pokemon
 			intro_draw_black_bars();
 			load_intro_graphics();
 			hw.enable_lcd();
-			hw.rLCDC &= ~lcd::g_lcdc_window_enable;
-			hw.rLCDC |= lcd::g_lcdc_bg_map_9c00;
+			hw.registers().rLCDC.window_enable = false;
+			hw.registers().rLCDC.bg_tile_map_1 = true;
 		}
 
 		if (frameIdx == g_black_borders_finished_frame)
@@ -58,7 +58,7 @@ namespace pokemon
 		Hardware& hw = m_ctx.hw;
 
 		// IntroClearScreen
-		hw.fill_video_data(vram::vBGMap1, 0, g_bg_map_width * constants::g_screen_height_in_tiles);
+		hw.fill_tile_ids(vram::vBGMap1, 0, g_bg_map_width * constants::g_screen_height_in_tiles);
 
 		// IntroPlaceBlackTiles
 		auto place_black_tiles = [](u8* dst, s32 count)
@@ -69,10 +69,10 @@ namespace pokemon
 				}
 			};
 
-		place_black_tiles(hw.coord(0, 0), constants::g_screen_width_in_tiles * 4);
-		place_black_tiles(hw.coord(0, 14), constants::g_screen_width_in_tiles * 4);
-		hw.fill_video_data(vram::vBGMap1, 1, g_bg_map_width * 4);
-		hw.fill_video_data(static_cast<u16>(vram::vBGMap1 + 14 * g_bg_map_width), 1, g_bg_map_width * 4);
+		place_black_tiles(hw.screen_tile_id(0, 0), constants::g_screen_width_in_tiles * 4);
+		place_black_tiles(hw.screen_tile_id(0, 14), constants::g_screen_width_in_tiles * 4);
+		hw.fill_tile_ids(vram::vBGMap1, 1, g_bg_map_width * 4);
+		hw.fill_tile_ids(static_cast<u16>(vram::vBGMap1 + 14 * g_bg_map_width), 1, g_bg_map_width * 4);
 	}
 
 	void BlackBordersState::load_intro_graphics()
@@ -99,11 +99,11 @@ namespace pokemon
 			front_mon.insert(front_mon.end(), frame.begin(), frame.end());
 		}
 
-		REX_ASSERT_X(back_mon.size() + game_freak_intro.size() <= tiles(lcd::g_num_tiles_per_block), "Intro graphics don't fit in vChars2");
+		REX_ASSERT_X(back_mon.size() + game_freak_intro.size() <= tiles_to_bytes(lcd::g_num_tiles_per_block), "Intro graphics don't fit in vChars2");
 
-		hw.copy_video_data(vram::vChars2, back_mon.data(), back_mon.size());
-		hw.copy_video_data(static_cast<u16>(vram::vChars2 + back_mon.size()), game_freak_intro.data(), game_freak_intro.size());
-		hw.copy_video_data(vram::vChars1, game_freak_intro.data(), game_freak_intro.size());
-		hw.copy_video_data(vram::vChars0, front_mon.data(), front_mon.size());
+		hw.copy_tile_data(vram::vChars2, back_mon.data(), back_mon.size());
+		hw.copy_tile_data(static_cast<u16>(vram::vChars2 + back_mon.size()), game_freak_intro.data(), game_freak_intro.size());
+		hw.copy_tile_data(vram::vChars1, game_freak_intro.data(), game_freak_intro.size());
+		hw.copy_tile_data(vram::vChars0, front_mon.data(), front_mon.size());
 	}
 }

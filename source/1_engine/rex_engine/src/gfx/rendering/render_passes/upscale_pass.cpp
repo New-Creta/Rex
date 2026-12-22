@@ -5,6 +5,7 @@
 
 #include "rex_engine/gfx/core/viewport.h"
 #include "rex_engine/gfx/core/scissor_rect.h"
+#include "rex_engine/gfx/core/vertex.h"
 
 #include "rex_engine/filesystem/path.h"
 
@@ -14,10 +15,7 @@ namespace rex
 {
 	namespace gfx
 	{
-		struct UpscalePassVertex
-		{
-			glm::vec2 pos;
-		};
+		using UpscalePassVertex = VertexPos2D;
 
 		// Every constant buffer takes up 256 bytes anyway
 		// so we store precalculated values as well, letting the shader multiply instead of divide
@@ -82,11 +80,7 @@ namespace rex
 			desc.pso_desc.shader_pipeline.vs = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "upscale_pass.hlsl"), rex::gfx::ShaderType::Vertex);
 			desc.pso_desc.shader_pipeline.ps = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "upscale_pass.hlsl"), rex::gfx::ShaderType::Pixel);
 
-			desc.pso_desc.input_layout =
-			{
-				// Per vertex data
-				rex::gfx::InputLayoutElementDesc{ rex::gfx::ShaderSemantic::Position, rex::gfx::ShaderArithmeticType::Float2 }
-			};
+			desc.pso_desc.input_layout = UpscalePassVertex::layout();
 
 			return desc;
 		}
@@ -107,10 +101,10 @@ namespace rex
 
 			rsl::array<UpscalePassVertex, num_vertices_per_tile> tile_vertices{};
 
-			tile_vertices[0] = UpscalePassVertex{ glm::vec2(-1, 1),  };
-			tile_vertices[1] = UpscalePassVertex{ glm::vec2(1,	1),  };
-			tile_vertices[2] = UpscalePassVertex{ glm::vec2(-1,	-1), };
-			tile_vertices[3] = UpscalePassVertex{ glm::vec2(1,	-1), };
+			tile_vertices[0] = UpscalePassVertex(glm::vec2(-1,  1));
+			tile_vertices[1] = UpscalePassVertex(glm::vec2( 1,  1));
+			tile_vertices[2] = UpscalePassVertex(glm::vec2(-1, -1));
+			tile_vertices[3] = UpscalePassVertex(glm::vec2( 1, -1));
 
 			if (!m_tiles_vb_gpu)
 			{

@@ -54,6 +54,48 @@ namespace rex
     }
 
     //-----------------------------------------------------------------------
+    // VERTEX POS 2D
+    //
+    // ATTRIBUTES:
+    //  - POSITION 2D
+    //-----------------------------------------------------------------------
+    VertexPos2D::VertexPos2D()
+        : position(0.0f)
+    {
+    }
+
+    //-----------------------------------------------------------------------
+    VertexPos2D::VertexPos2D(const glm::vec2& position)
+        : position(position)
+    {
+    }
+
+    //-----------------------------------------------------------------------
+    InputLayoutDesc VertexPos2D::layout()
+    {
+      InputLayoutDesc desc =
+      {
+        InputLayoutElementDesc
+        {
+          ShaderSemantic::Position,  ShaderArithmeticType::Float2, InputLayoutClassification::PerVertex, 0, 0, 0, 0
+        }
+      };
+
+      return desc;
+    }
+
+    //-----------------------------------------------------------------------
+    bool operator==(const VertexPos2D& v1, const VertexPos2D& v2)
+    {
+      return v1.position == v2.position;
+    }
+    //-----------------------------------------------------------------------
+    bool operator!=(const VertexPos2D& v1, const VertexPos2D& v2)
+    {
+      return !(v1 == v2);
+    }
+
+    //-----------------------------------------------------------------------
     // VERTEX POS COL
     //
     // ATTRIBUTES:

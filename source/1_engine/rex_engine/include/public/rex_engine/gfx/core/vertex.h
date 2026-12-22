@@ -41,6 +41,27 @@ namespace rex
     bool operator!=(const VertexPos& v1, const VertexPos& v2);
 
     //-----------------------------------------------------------------------
+    // VERTEX POS 2D
+    //
+    // ATTRIBUTES:
+    //  - POSITION 2D
+    //-----------------------------------------------------------------------
+    class VertexPos2D
+    {
+    public:
+      VertexPos2D();
+      explicit VertexPos2D(const glm::vec2& position);
+
+      static InputLayoutDesc layout();
+
+    public:
+      glm::vec2 position;
+    };
+
+    bool operator==(const VertexPos2D& v1, const VertexPos2D& v2);
+    bool operator!=(const VertexPos2D& v1, const VertexPos2D& v2);
+
+    //-----------------------------------------------------------------------
     // VERTEX POS COL
     //
     // ATTRIBUTES:

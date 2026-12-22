@@ -12,9 +12,9 @@ namespace pokemon
 		// CopyrightTextString, engine/movie/title.asm
 		constexpr u8 g_copyright_text[3][17] =
 		{
-			{ 0x60,0x61,0x62,0x61,0x63,0x61,0x64,0x7F,0x65,0x66,0x67,0x68,0x69,0x6A },                // ©'95.'96.'98 Nintendo
-			{ 0x60,0x61,0x62,0x61,0x63,0x61,0x64,0x7F,0x6B,0x6C,0x6D,0x6E,0x6F,0x70,0x71,0x72 },      // ©'95.'96.'98 Creatures inc.
-			{ 0x60,0x61,0x62,0x61,0x63,0x61,0x64,0x7F,0x73,0x74,0x75,0x76,0x77,0x78,0x79,0x7A,0x7B }, // ©'95.'96.'98 GAME FREAK inc.
+			{ 0x60,0x61,0x62,0x61,0x63,0x61,0x64,0x7F,0x65,0x66,0x67,0x68,0x69,0x6A },                // ï¿½'95.'96.'98 Nintendo
+			{ 0x60,0x61,0x62,0x61,0x63,0x61,0x64,0x7F,0x6B,0x6C,0x6D,0x6E,0x6F,0x70,0x71,0x72 },      // ï¿½'95.'96.'98 Creatures inc.
+			{ 0x60,0x61,0x62,0x61,0x63,0x61,0x64,0x7F,0x73,0x74,0x75,0x76,0x77,0x78,0x79,0x7A,0x7B }, // ï¿½'95.'96.'98 GAME FREAK inc.
 		};
 		constexpr s32 g_copyright_text_length[3] = { 14, 16, 17 };
 	}
@@ -51,9 +51,9 @@ namespace pokemon
 			break;
 		case g_load_copyright_frame:
 			// LoadTextBoxTilePatterns
-			m_ctx.gfx.load_into_vram(hw, vram::vChars2 + tiles(0x60), "Pokemon/gfx/font/font_extra.png");
+			m_ctx.gfx.load_into_vram(hw, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/font/font_extra.png");
 			load_copyright_tiles();
-			hw.rBGP = ldpal(SHADE_BLACK, SHADE_DARK, SHADE_LIGHT, SHADE_WHITE);
+			hw.registers().rBGP = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
 			break;
 		case g_clear_copyright_frame:
 			hw.clear_screen();
@@ -74,13 +74,13 @@ namespace pokemon
 	void CopyrightState::load_copyright_tiles()
 	{
 		// LoadCopyrightTiles: copyright.2bpp and gamefreak_inc.2bpp are next to each other in ROM and copied together
-		s32 num_tiles = m_ctx.gfx.load_into_vram(m_ctx.hw, vram::vChars2 + tiles(0x60), "Pokemon/gfx/splash/copyright.png");
-		m_ctx.gfx.load_into_vram(m_ctx.hw, vram::vChars2 + tiles(0x60 + num_tiles), "Pokemon/gfx/title/gamefreak_inc.png");
+		s32 num_tiles = m_ctx.gfx.load_into_vram(m_ctx.hw, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/splash/copyright.png");
+		m_ctx.gfx.load_into_vram(m_ctx.hw, vram::vChars2 + tiles_to_bytes(0x60 + num_tiles), "Pokemon/gfx/title/gamefreak_inc.png");
 
 		// hlcoord 2, 7 and PlaceString, "next" moves 2 rows down
 		for (s32 line = 0; line < 3; ++line)
 		{
-			u8* dst = m_ctx.hw.coord(2, 7 + line * 2);
+			u8* dst = m_ctx.hw.screen_tile_id(2, 7 + line * 2);
 			for (s32 i = 0; i < g_copyright_text_length[line]; ++i)
 			{
 				dst[i] = g_copyright_text[line][i];

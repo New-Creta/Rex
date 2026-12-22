@@ -22,8 +22,9 @@ namespace pokemon
 		// Load a png as 2bpp tiles, applying the conversion options for it
 		rsl::vector<u8> load(rsl::string_view path, s32* outWidthInTiles = nullptr, s32* outHeightInTiles = nullptr) const;
 
-		// Load a png and copy it into video memory, returning the number of tiles copied
-		s32 load_into_vram(Hardware& hw, u16 dst, rsl::string_view path) const;
+		// Load a png and copy it into video memory as tile data, returning the number of tiles copied.
+		// The offset is in bytes from the start of video memory, see the vram namespace in hardware.h
+		s32 load_into_vram(Hardware& hw, u16 offset, rsl::string_view path) const;
 
 	private:
 		rsl::unordered_map<rsl::string, rex::Tiles2bppOptions> m_options;

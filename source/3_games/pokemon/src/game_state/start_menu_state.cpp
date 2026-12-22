@@ -31,7 +31,7 @@ namespace pokemon
 		, m_top_menu_item_x(0)
 		, m_top_menu_item_y(0)
 		, m_menu_watched_keys(0)
-		, m_tile_behind_cursor(chars::space)
+		, m_tile_behind_cursor(constants::chars::space)
 		, m_menu_input_result(0)
 	{
 
@@ -73,12 +73,12 @@ namespace pokemon
 				m_ctx.palettes.run_default();
 
 				// LoadTextBoxTilePatterns and LoadFontTilePatterns
-				m_ctx.gfx.load_into_vram(hw, vram::vChars2 + tiles(0x60), "Pokemon/gfx/font/font_extra.png");
+				m_ctx.gfx.load_into_vram(hw, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/font/font_extra.png");
 				m_ctx.gfx.load_into_vram(hw, vram::vFont, "Pokemon/gfx/font/font.png");
 
 				// .noSaveFile
-				hw.text_box_border(hw.coord(0, 0), 4, 13);
-				hw.place_string(hw.coord(2, 2), "NEW GAME\nOPTION");
+				hw.draw_text_box_border(ScreenTileCoord(0, 0), 4, 13);
+				hw.draw_string(ScreenTileCoord(2, 2), "NEW GAME\nOPTION");
 
 				m_current_menu_item = 0;
 				m_last_menu_item = 0;
@@ -176,15 +176,15 @@ namespace pokemon
 		Hardware& hw = m_ctx.hw;
 
 		// clear the arrow next to the previously selected menu item
-		u8* last = hw.coord(m_top_menu_item_x, m_top_menu_item_y + m_last_menu_item * 2);
-		if (*last == chars::cursor)
+		u8* last = hw.screen_tile_id(m_top_menu_item_x, m_top_menu_item_y + m_last_menu_item * 2);
+		if (*last == constants::chars::cursor)
 		{
 			*last = m_tile_behind_cursor;
 		}
 
-		u8* current = hw.coord(m_top_menu_item_x, m_top_menu_item_y + m_current_menu_item * 2);
+		u8* current = hw.screen_tile_id(m_top_menu_item_x, m_top_menu_item_y + m_current_menu_item * 2);
 		m_tile_behind_cursor = *current;
-		*current = chars::cursor;
+		*current = constants::chars::cursor;
 		m_last_menu_item = m_current_menu_item;
 	}
 

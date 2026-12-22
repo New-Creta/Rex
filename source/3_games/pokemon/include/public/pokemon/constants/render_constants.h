@@ -23,6 +23,27 @@ namespace pokemon
 		
 		constexpr u8 g_screen_width_in_tiles = g_screen_width / g_tile_width_px;
 		constexpr u8 g_screen_height_in_tiles = g_screen_height / g_tile_height_px;
+		constexpr s32 g_screen_area_in_tiles = g_screen_width_in_tiles * g_screen_height_in_tiles;
+
+		// Shades a palette register can give a colour index, from light to dark. See constants/gfx_constants.asm
+		constexpr u8 g_shade_white = 0;
+		constexpr u8 g_shade_light = 1;
+		constexpr u8 g_shade_dark = 2;
+		constexpr u8 g_shade_black = 3;
+
+		// Tile ids of characters in the font, see constants/charmap.asm.
+		// The font is loaded into vFont (vChars1), so these are tile ids in the background's tile map
+		namespace chars
+		{
+			constexpr u8 space = 0x7F;
+			constexpr u8 box_top_left = 0x79;     // ┌
+			constexpr u8 box_horizontal = 0x7A;   // ─
+			constexpr u8 box_top_right = 0x7B;    // ┐
+			constexpr u8 box_vertical = 0x7C;     // │
+			constexpr u8 box_bottom_left = 0x7D;  // └
+			constexpr u8 box_bottom_right = 0x7E; // ┘
+			constexpr u8 cursor = 0xED;           // ▶
+		}
 
 		// Squares
 		constexpr u8 g_num_tiles_per_square_row = 2;

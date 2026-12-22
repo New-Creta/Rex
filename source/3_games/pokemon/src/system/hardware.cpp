@@ -8,10 +8,6 @@ namespace pokemon
 {
 	namespace
 	{
-		constexpr u16 g_vram_start = 0x8000;
-		constexpr u16 g_bg_maps_start = 0x9800;
-		constexpr u16 g_vram_end = 0xA000;
-
 		// AutoBgMapTransfer copies a third of the screen every frame
 		constexpr s32 g_num_rows_per_transfer = 6;
 
@@ -20,85 +16,159 @@ namespace pokemon
 		{
 			if (c >= 'A' && c <= 'Z') return static_cast<u8>(0x80 + (c - 'A'));
 			if (c >= 'a' && c <= 'z') return static_cast<u8>(0xA0 + (c - 'a'));
-			if (c == ' ') return chars::space;
+			if (c == ' ') return constants::chars::space;
 
 			REX_ASSERT("Character '{}' is not in the charmap", c);
-			return chars::space;
+			return constants::chars::space;
+		}
+
+		// Split a run of tile ids starting at a video memory offset in 0x1800-0x1FFF into the part in vBGMap0 and the part in vBGMap1.
+		// Calls func(mapIdx, offset in the map, count) for every part, in order
+		template <typename Func>
+		void for_each_tile_map_part(s32 vramOffset, s32 count, Func&& func)
+		{
+			// Offset from the start of the first tile map, the second map follows it directly
+			s32 offset = vramOffset - vram::vBGMap0;
+			const s32 end = offset + count;
+			while (offset < end)
+			{
+				const s32 map_idx = offset / rex::gfx::lcd::g_bg_map_size;
+				const s32 offset_in_map = offset % rex::gfx::lcd::g_bg_map_size;
+				const s32 part_count = rsl::min(end - offset, rex::gfx::lcd::g_bg_map_size - offset_in_map);
+				func(map_idx, offset_in_map, part_count);
+				offset += part_count;
+			}
 		}
 	}
 
 	Hardware::Hardware()
-		: rLCDC(0)
-		, rSCY(0)
-		, rSCX(0)
-		, rWY(0)
-		, rWX(0)
-		, rBGP(0)
-		, rOBP0(0)
-		, rOBP1(0)
-		, hSCX(0)
+		: hSCX(0)
 		, hSCY(0)
 		, hWY(0)
 		, hAutoBGTransferEnabled(false)
 		, hAutoBGTransferDest(vram::vBGMap0)
 		, hAutoBGTransferPortion(0)
-		, wShadowOAM()
-		, wTileMap()
-		, wTileMapBackup()
-		, wTileMapBackup2()
+		, m_registers()
+		, m_oam_data()
+		, m_tilemap()
+		, m_tilemap_backup()
+		, m_tilemap_backup2()
 		, m_lcd()
-		, m_lcd_changes()
 		, m_raster_writes()
-		, m_frame_start_scx(0)
 	{
-		wShadowOAM.fill(0);
-		wTileMap.fill(0);
-		wTileMapBackup.fill(0);
-		wTileMapBackup2.fill(0);
+		m_oam_data.fill(rex::gfx::OamEntry{ 0, 0, 0, 0 });
+		m_tilemap.fill(0);
+		m_tilemap_backup.fill(0);
+		m_tilemap_backup2.fill(0);
 
-		// Written directly, as the entire frame starts out marked as changed anyway
-		m_lcd.tile_data.fill(0);
-		m_lcd.bg_maps.fill(0);
-		m_lcd.oam.fill(0);
-		m_lcd.sgb_attributes.fill(0);
-		m_lcd.sgb_enabled = 0;
+		// The LcdFrame starts out with all of its memory cleared, only its registers need setting
 		end_frame();
+	}
+
+	Hardware::Registers& Hardware::registers()
+	{
+		return m_registers;
+	}
+	const Hardware::Registers& Hardware::registers() const
+	{
+		return m_registers;
 	}
 
 	// ---------------------------------
 	// Memory access
 	// ---------------------------------
-	u8* Hardware::coord(s32 x, s32 y)
+	u8* Hardware::screen_tile_id(s32 x, s32 y)
 	{
 		REX_ASSERT_X(x >= 0 && x < constants::g_screen_width_in_tiles && y >= 0 && y < constants::g_screen_height_in_tiles, "Coordinate ({}, {}) is outside of the screen", x, y);
-		return wTileMap.data() + y * constants::g_screen_width_in_tiles + x;
+		return m_tilemap.data() + y * constants::g_screen_width_in_tiles + x;
 	}
 
-	u8* Hardware::shadow_oam_sprite(s32 spriteIdx)
+	const rex::gfx::OamEntry& Hardware::oam_entry(s32 entryIdx) const
 	{
-		return wShadowOAM.data() + spriteIdx * rex::gfx::lcd::g_num_bytes_per_oam_entry;
+		REX_ASSERT_X(entryIdx >= 0 && entryIdx < rex::gfx::lcd::g_num_oam_entries, "Entry {} doesn't exist in OAM", entryIdx);
+		return m_oam_data[entryIdx];
+	}
+	void Hardware::write_oam_entry(s32 entryIdx, const rex::gfx::OamEntry& entry)
+	{
+		REX_ASSERT_X(entryIdx >= 0 && entryIdx < rex::gfx::lcd::g_num_oam_entries, "Entry {} doesn't exist in OAM", entryIdx);
+		m_oam_data[entryIdx] = entry;
+	}
+	void Hardware::write_oam_entry_y(s32 entryIdx, u8 y)
+	{
+		rex::gfx::OamEntry entry = oam_entry(entryIdx);
+		entry.y = y;
+		write_oam_entry(entryIdx, entry);
+	}
+	void Hardware::write_oam_entry_position(s32 entryIdx, u8 x, u8 y)
+	{
+		rex::gfx::OamEntry entry = oam_entry(entryIdx);
+		entry.x = x;
+		entry.y = y;
+		write_oam_entry(entryIdx, entry);
+	}
+	void Hardware::move_oam_entry(s32 entryIdx, s32 dx, s32 dy)
+	{
+		rex::gfx::OamEntry entry = oam_entry(entryIdx);
+		entry.x = static_cast<u8>(entry.x + dx);
+		entry.y = static_cast<u8>(entry.y + dy);
+		write_oam_entry(entryIdx, entry);
+	}
+	void Hardware::copy_oam_entries(s32 dstEntryIdx, s32 srcEntryIdx, s32 count)
+	{
+		const s32 num_entries = rex::gfx::lcd::g_num_oam_entries;
+		REX_ASSERT_X(count >= 0 && dstEntryIdx >= 0 && srcEntryIdx >= 0 && dstEntryIdx + count <= num_entries && srcEntryIdx + count <= num_entries,
+			"Copying {} OAM entries from entry {} to entry {} goes outside of OAM", count, srcEntryIdx, dstEntryIdx);
+
+		// Copy in the direction that doesn't overwrite source entries before they're copied
+		if (dstEntryIdx < srcEntryIdx)
+		{
+			for (s32 i = 0; i < count; ++i)
+			{
+				m_oam_data[dstEntryIdx + i] = m_oam_data[srcEntryIdx + i];
+			}
+		}
+		else
+		{
+			for (s32 i = count - 1; i >= 0; --i)
+			{
+				m_oam_data[dstEntryIdx + i] = m_oam_data[srcEntryIdx + i];
+			}
+		}
 	}
 
-	void Hardware::copy_video_data(u16 dst, const u8* src, s32 numBytes)
+	void Hardware::copy_tile_data(u16 offset, const u8* src, s32 numBytes)
 	{
-		// Tile data and background maps are separate sections of the LcdFrame, so copy byte by byte
-		for (s32 i = 0; i < numBytes; ++i)
-		{
-			write_vram(static_cast<u16>(dst + i), src[i]);
-		}
+		REX_ASSERT_X(offset + numBytes <= vram::g_tile_data_end, "Copying outside of tile data, {} bytes to offset {:#06x}", numBytes, offset);
+		m_lcd.write_tile_data(offset, src, numBytes);
 	}
-	void Hardware::fill_video_data(u16 dst, u8 value, s32 numBytes)
+	void Hardware::fill_tile_data(u16 offset, u8 value, s32 numBytes)
 	{
-		for (s32 i = 0; i < numBytes; ++i)
+		REX_ASSERT_X(offset + numBytes <= vram::g_tile_data_end, "Filling outside of tile data, {} bytes at offset {:#06x}", numBytes, offset);
+		m_lcd.fill_tile_data(offset, value, numBytes);
+	}
+
+	void Hardware::copy_tile_ids(u16 offset, const u8* tileIds, s32 count)
+	{
+		REX_ASSERT_X(offset >= vram::vBGMap0 && offset + count <= vram::g_vram_end, "Copying outside of the tile maps, {} tile ids to offset {:#06x}", count, offset);
+		for_each_tile_map_part(offset, count, [&](s32 mapIdx, s32 offsetInMap, s32 partCount)
 		{
-			write_vram(static_cast<u16>(dst + i), value);
-		}
+			m_lcd.write_tile_ids(mapIdx, offsetInMap, tileIds, partCount);
+			tileIds += partCount;
+		});
+	}
+	void Hardware::fill_tile_ids(u16 offset, u8 tileId, s32 count)
+	{
+		REX_ASSERT_X(offset >= vram::vBGMap0 && offset + count <= vram::g_vram_end, "Filling outside of the tile maps, {} tile ids at offset {:#06x}", count, offset);
+		for_each_tile_map_part(offset, count, [&](s32 mapIdx, s32 offsetInMap, s32 partCount)
+		{
+			m_lcd.fill_tile_ids(mapIdx, offsetInMap, tileId, partCount);
+		});
 	}
 
 	void Hardware::write_scx_at_line(u8 line, u8 value)
 	{
 		m_raster_writes.push_back(RasterWrite{ line, value });
-		rSCX = value;
+		m_registers.rSCX = value;
 	}
 
 	// ---------------------------------
@@ -106,121 +176,96 @@ namespace pokemon
 	// ---------------------------------
 	void Hardware::enable_sgb()
 	{
-		// The enabled flag follows the attribute map
-		const u32 enabled = 1;
-		write_lcd(rex::gfx::LcdFrameSection::Sgb, static_cast<s32>(sizeof(m_lcd.sgb_attributes)), &enabled, static_cast<s32>(sizeof(enabled)));
+		m_lcd.set_sgb_enabled(true);
 	}
 
 	void Hardware::set_sgb_attribute(s32 x, s32 y, u8 palette)
 	{
-		REX_ASSERT_X(x >= 0 && x < rex::gfx::sgb::g_attribute_map_width && y >= 0 && y < rex::gfx::sgb::g_attribute_map_height, "Cell ({}, {}) is outside of the attribute map", x, y);
-		write_lcd(rex::gfx::LcdFrameSection::Sgb, y * rex::gfx::sgb::g_attribute_map_width + x, &palette, 1);
+		REX_ASSERT_X(x >= 0 && x < rex::gfx::sgb::g_attribute_map_width && y >= 0 && y < rex::gfx::sgb::g_attribute_map_height, "8x8 pixel area ({}, {}) is outside of the attribute map", x, y);
+		m_lcd.write_sgb_attribute(y * rex::gfx::sgb::g_attribute_map_width + x, palette);
 	}
 
 	// ---------------------------------
 	// Frame
 	// ---------------------------------
-	void Hardware::vblank()
+	void Hardware::end_frame()
 	{
-		// home/vblank.asm
-		rSCX = hSCX;
-		rSCY = hSCY;
-		rWY = hWY;
-		m_frame_start_scx = rSCX;
-
+		// home/vblank.asm, in the same order as the original
+		copy_scroll_registers();
 		auto_bg_map_transfer();
+		copy_oam_data();
 
-		// hDMARoutine: copy the shadow OAM into OAM
-		write_lcd(rex::gfx::LcdFrameSection::Oam, 0, wShadowOAM.data(), static_cast<s32>(wShadowOAM.size()));
-
+		set_line_ranges();
 		m_raster_writes.clear();
 	}
 
-	void Hardware::end_frame()
+	rex::gfx::LcdFrame* Hardware::lcd()
 	{
-		// rSCX could've been changed mid frame, the frame starts with the value copied from hSCX during vblank
-		const u8 frame_scx = m_frame_start_scx;
+		return &m_lcd;
+	}
 
-		// Build the registers of every scanline first, so only the ones that differ from the previous frame get marked as changed
-		decltype(m_lcd.line_registers) line_registers;
-		for (s32 line = 0; line < rex::gfx::lcd::g_screen_height_px; ++line)
-		{
-			rex::gfx::LcdLineRegisters& regs = line_registers[line];
-			regs.lcdc = rLCDC;
-			regs.scy = rSCY;
-			regs.scx = frame_scx;
-			regs.wy = rWY;
-			regs.wx = rWX;
-			regs.bgp = rBGP;
-			regs.obp0 = rOBP0;
-			regs.obp1 = rOBP1;
-		}
+	rex::gfx::LcdRegisters Hardware::lcd_registers() const
+	{
+		const Registers& r = m_registers;
+		return rex::gfx::LcdRegisters{ r.rLCDC, r.rSCY, r.rSCX, r.rWY, r.rWX, r.rBGP, r.rOBP0, r.rOBP1 };
+	}
 
-		// Writes to rSCX made in the middle of the frame apply from their scanline onwards
+	void Hardware::copy_scroll_registers()
+	{
+		m_registers.rSCX = hSCX;
+		m_registers.rSCY = hSCY;
+		m_registers.rWY = hWY;
+	}
+
+	void Hardware::copy_oam_data()
+	{
+		// Copies all 40 entries, like the original. Only the entries that changed get uploaded to the GPU
+		m_lcd.write_oam(0, m_oam_data.data(), static_cast<s32>(m_oam_data.size()));
+	}
+
+	void Hardware::set_line_ranges()
+	{
+		using rex::gfx::LcdLineRange;
+		using rex::gfx::LcdRegisters;
+
+		// The frame starts with the registers as they are now, rSCX holding the value just copied from hSCX
+		const LcdRegisters frame_registers = lcd_registers();
+
+		rsl::array<LcdLineRange, rex::gfx::lcd::g_screen_height_px> ranges;
+		s32 num_ranges = 0;
+		ranges[num_ranges++] = LcdLineRange{ 0, frame_registers };
+
+		// A write to rSCX made in the middle of the frame starts a new range of scanlines, from its scanline onwards
 		for (const RasterWrite& write : m_raster_writes)
 		{
-			for (s32 line = write.line; line < rex::gfx::lcd::g_screen_height_px; ++line)
+			LcdLineRange& last = ranges[num_ranges - 1];
+			REX_ASSERT_X(write.line < rex::gfx::lcd::g_screen_height_px, "rSCX written at scanline {}, which is below the screen", write.line);
+			REX_ASSERT_X(write.line >= last.first_line, "rSCX written at scanline {}, after it was already written at scanline {}", write.line, last.first_line);
+
+			LcdRegisters write_registers = last.registers;
+			write_registers.scx = write.scx;
+
+			if (write_registers == last.registers)
 			{
-				line_registers[line].scx = write.scx;
+				// Writing the value it already has doesn't change how the scanlines are drawn
+				continue;
 			}
-		}
-
-		write_lcd(rex::gfx::LcdFrameSection::LineRegisters, 0, line_registers.data(), static_cast<s32>(sizeof(line_registers)));
-	}
-
-	const rex::gfx::LcdFrame& Hardware::lcd() const
-	{
-		return m_lcd;
-	}
-	rex::gfx::LcdFrameChanges& Hardware::lcd_changes()
-	{
-		return m_lcd_changes;
-	}
-
-	void Hardware::write_vram(u16 address, u8 value)
-	{
-		REX_ASSERT_X(address >= g_vram_start && address < g_vram_end, "Address {} is not in video memory", address);
-
-		if (address < g_bg_maps_start)
-		{
-			write_lcd(rex::gfx::LcdFrameSection::TileData, address - g_vram_start, &value, 1);
-		}
-		else
-		{
-			write_lcd(rex::gfx::LcdFrameSection::BgMaps, address - g_bg_maps_start, &value, 1);
-		}
-	}
-
-	void Hardware::write_lcd(rex::gfx::LcdFrameSection section, s32 offset, const void* data, s32 size)
-	{
-		const rex::gfx::LcdFrameRange bounds = rex::gfx::lcd_frame_section(section);
-		REX_ASSERT_X(offset >= 0 && size >= 0 && offset + size <= bounds.size, "Writing outside of LcdFrame section {}", static_cast<s32>(section));
-
-		u8* dst = reinterpret_cast<u8*>(&m_lcd) + bounds.offset + offset;
-		const u8* src = static_cast<const u8*>(data);
-
-		// Writing a value that's already there doesn't change anything, so it doesn't need uploading
-		s32 first_changed = -1;
-		s32 last_changed = -1;
-		for (s32 i = 0; i < size; ++i)
-		{
-			if (dst[i] != src[i])
+			if (write.line == last.first_line)
 			{
-				dst[i] = src[i];
-				first_changed = first_changed < 0 ? i : first_changed;
-				last_changed = i;
+				// Written again before the LCD reached the scanline, only the last write counts
+				last.registers = write_registers;
+				continue;
 			}
+
+			ranges[num_ranges++] = LcdLineRange{ write.line, write_registers };
 		}
 
-		if (first_changed >= 0)
-		{
-			m_lcd_changes.mark(section, offset + first_changed, last_changed - first_changed + 1);
-		}
+		m_lcd.set_line_ranges(ranges.data(), num_ranges);
 	}
 
 	void Hardware::auto_bg_map_transfer()
 	{
-		// home/vcopy.asm: copy a third of wTileMap into the background map every frame
+		// home/vcopy.asm: copy a third of the screen's tile map into the background map every frame
 		if (!hAutoBGTransferEnabled)
 		{
 			return;
@@ -229,8 +274,8 @@ namespace pokemon
 		const s32 first_row = hAutoBGTransferPortion * g_num_rows_per_transfer;
 		for (s32 row = first_row; row < first_row + g_num_rows_per_transfer; ++row)
 		{
-			const u16 dst = static_cast<u16>(hAutoBGTransferDest + row * g_bg_map_width);
-			copy_video_data(dst, coord(0, row), constants::g_screen_width_in_tiles);
+			const u16 offset = static_cast<u16>(hAutoBGTransferDest + row * g_bg_map_width);
+			copy_tile_ids(offset, screen_tile_id(0, row), constants::g_screen_width_in_tiles);
 		}
 
 		hAutoBGTransferPortion = (hAutoBGTransferPortion + 1) % 3;
@@ -241,103 +286,162 @@ namespace pokemon
 	// ---------------------------------
 	void Hardware::clear_screen()
 	{
-		wTileMap.fill(chars::space);
+		m_tilemap.fill(constants::chars::space);
 	}
 
 	void Hardware::clear_sprites()
 	{
-		wShadowOAM.fill(0);
+		m_oam_data.fill(rex::gfx::OamEntry{ 0, 0, 0, 0 });
 	}
 
 	void Hardware::hide_sprites()
 	{
-		for (s32 i = 0; i < rex::gfx::lcd::g_num_oam_entries; ++i)
+		// Y 160 is below the screen
+		for (rex::gfx::OamEntry& sprite : m_oam_data)
 		{
-			*shadow_oam_sprite(i) = 160;
+			sprite.y = 160;
 		}
 	}
 
 	void Hardware::clear_vram()
 	{
-		fill_video_data(g_vram_start, 0, g_vram_end - g_vram_start);
+		fill_tile_data(vram::vChars0, 0, vram::g_tile_data_end - vram::vChars0);
+		fill_tile_ids(vram::vBGMap0, 0, vram::g_vram_end - vram::vBGMap0);
 	}
 
-	void Hardware::clear_bg_map(u16 address)
+	void Hardware::clear_bg_map(u16 offset)
 	{
-		fill_video_data(address, chars::space, rex::gfx::lcd::g_bg_map_size);
+		REX_ASSERT_X(offset == vram::vBGMap0 || offset == vram::vBGMap1, "Offset {:#06x} isn't the start of a tile map", offset);
+		fill_tile_ids(offset, constants::chars::space, rex::gfx::lcd::g_bg_map_size);
 	}
 
 	void Hardware::disable_lcd()
 	{
-		rLCDC &= ~rex::gfx::lcd::g_lcdc_enable;
+		m_registers.rLCDC.lcd_enable = false;
 	}
 
 	void Hardware::enable_lcd()
 	{
-		rLCDC |= rex::gfx::lcd::g_lcdc_enable;
+		m_registers.rLCDC.lcd_enable = true;
 	}
 
 	void Hardware::gb_pal_normal()
 	{
-		rBGP = 0b11100100;
-		rOBP0 = 0b11010000;
+		using rex::gfx::PaletteRegister;
+		m_registers.rBGP = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
+		m_registers.rOBP0 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_light, constants::g_shade_white, constants::g_shade_white);
 	}
 
 	void Hardware::gb_pal_white_out()
 	{
-		rBGP = 0;
-		rOBP0 = 0;
-		rOBP1 = 0;
+		using rex::gfx::PaletteRegister;
+		m_registers.rBGP = PaletteRegister::from_shades(constants::g_shade_white, constants::g_shade_white, constants::g_shade_white, constants::g_shade_white);
+		m_registers.rOBP0 = m_registers.rBGP;
+		m_registers.rOBP1 = m_registers.rBGP;
 	}
 
 	void Hardware::load_gb_pal()
 	{
 		// FadePal4, home/fade.asm
-		rBGP = 0b11100100;
-		rOBP0 = 0b11010000;
-		rOBP1 = 0b11100000;
+		using rex::gfx::PaletteRegister;
+		m_registers.rBGP = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
+		m_registers.rOBP0 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_light, constants::g_shade_white, constants::g_shade_white);
+		m_registers.rOBP1 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_white, constants::g_shade_white);
 	}
 
 	void Hardware::save_screen_tiles_to_buffer1()
 	{
-		wTileMapBackup = wTileMap;
+		m_tilemap_backup = m_tilemap;
 	}
 
 	void Hardware::save_screen_tiles_to_buffer2()
 	{
-		wTileMapBackup2 = wTileMap;
+		m_tilemap_backup2 = m_tilemap;
 	}
 
 	void Hardware::load_screen_tiles_from_buffer1()
 	{
-		wTileMap = wTileMapBackup;
+		m_tilemap = m_tilemap_backup;
 		hAutoBGTransferEnabled = true;
 	}
 
 	void Hardware::load_screen_tiles_from_buffer2()
 	{
-		wTileMap = wTileMapBackup2;
+		m_tilemap = m_tilemap_backup2;
 		hAutoBGTransferEnabled = true;
 	}
 
-	void Hardware::place_string(u8* dst, rsl::string_view text)
+	void Hardware::draw_string(ScreenTileCoord start, rsl::string_view text)
 	{
-		u8* line_start = dst;
+		// Every character becomes 1 tile id in the screen's tile map, written left to right starting at the start tile.
+		//
+		// Pokémon text leaves an empty row between lines of text: the 2 lines of a text box are on rows 14 and 16, with row 15 in between.
+		// The <NEXT> character in the original game (PlaceNextChar in home/text.asm) moves down 2 rows for that reason,
+		// and '\n' does the same here: the next line starts 2 rows down, back at the start tile's column.
+		// (The original moves down a single row instead when bit 2 of hUILayoutFlags is set, which isn't needed yet)
+		constexpr s32 rows_per_line = 2;
+
+		// The original doesn't check anything, a line that's too long carries on at the left edge of the next row
+		// and text below the screen overwrites whatever follows the tile map in memory.
+		// So check the whole string before writing any of it: every line has to fit on its row and every row has to be on the screen
+		s32 row = start.y;
+		s32 line_length = 0;
+		bool fits = start.x >= 0 && start.x < constants::g_screen_width_in_tiles && start.y >= 0 && start.y < constants::g_screen_height_in_tiles;
 		for (char c : text)
 		{
 			if (c == '\n')
 			{
-				line_start += 2 * constants::g_screen_width_in_tiles;
-				dst = line_start;
+				row += rows_per_line;
+				line_length = 0;
 				continue;
 			}
 
-			*dst++ = char_to_tile(c);
+			++line_length;
+			fits &= start.x + line_length <= constants::g_screen_width_in_tiles && row < constants::g_screen_height_in_tiles;
+		}
+		REX_ASSERT_X(fits, "String \"{}\" drawn at ({}, {}) doesn't fit on the screen", text, start.x, start.y);
+
+		// Everything fits, write the tile ids
+		ScreenTileCoord tile = start;
+		for (char c : text)
+		{
+			if (c == '\n')
+			{
+				tile.x = start.x;
+				tile.y += rows_per_line;
+				continue;
+			}
+
+			*screen_tile_id(tile.x, tile.y) = char_to_tile(c);
+			++tile.x;
 		}
 	}
 
-	void Hardware::text_box_border(u8* dst, s32 height, s32 width)
+	void Hardware::draw_text_box_border(ScreenTileCoord topLeft, s32 height, s32 width)
 	{
+		// The whole box has to be on the screen, the original doesn't check this and would write past the screen's tile map
+		const bool fits = topLeft.x >= 0 && topLeft.y >= 0 && width >= 0 && height >= 0
+			&& topLeft.x + width + 2 <= constants::g_screen_width_in_tiles
+			&& topLeft.y + height + 2 <= constants::g_screen_height_in_tiles;
+		REX_ASSERT_X(fits, "Text box of {}x{} at ({}, {}) doesn't fit on the screen, the border included", width, height, topLeft.x, topLeft.y);
+
+		u8* dst = screen_tile_id(topLeft.x, topLeft.y);
+
+		// Draws this into the screen's tile map, here for a width of 4 and a height of 2:
+		//
+		//   ┌────┐   <- top row:     a corner, width times a horizontal line, a corner
+		//   │    │   <- height rows: a vertical line, width spaces, a vertical line
+		//   │    │
+		//   └────┘   <- bottom row:  a corner, width times a horizontal line, a corner
+		//
+		// So the box takes up (width + 2) x (height + 2) tiles, the inside being width x height tiles of spaces.
+		// Every character is a tile id of the font, see constants::chars.
+		//
+		// dst points at the top left corner of the box in the screen's tile map, which is 20 tile ids per row, stored row by row.
+		// Moving 1 tile id further in memory is moving 1 tile to the right, moving g_screen_width_in_tiles further is moving 1 row down.
+		// The inside of the box is cleared to spaces, so this erases whatever was behind the box
+
+		// Write a single row of the box: the left character, width times the middle character, then the right character
 		auto place_row = [&](u8* row, u8 left, u8 middle, u8 right)
 			{
 				row[0] = left;
@@ -348,11 +452,16 @@ namespace pokemon
 				row[width + 1] = right;
 			};
 
-		place_row(dst, chars::box_top_left, chars::box_horizontal, chars::box_top_right);
+		// Row 0, the top border
+		place_row(dst, constants::chars::box_top_left, constants::chars::box_horizontal, constants::chars::box_top_right);
+
+		// Rows 1 to height, the inside of the box
 		for (s32 row = 1; row <= height; ++row)
 		{
-			place_row(dst + row * constants::g_screen_width_in_tiles, chars::box_vertical, chars::space, chars::box_vertical);
+			place_row(dst + row * constants::g_screen_width_in_tiles, constants::chars::box_vertical, constants::chars::space, constants::chars::box_vertical);
 		}
-		place_row(dst + (height + 1) * constants::g_screen_width_in_tiles, chars::box_bottom_left, chars::box_horizontal, chars::box_bottom_right);
+
+		// Row height + 1, the bottom border
+		place_row(dst + (height + 1) * constants::g_screen_width_in_tiles, constants::chars::box_bottom_left, constants::chars::box_horizontal, constants::chars::box_bottom_right);
 	}
 }

@@ -45,7 +45,7 @@ namespace pokemon
 	}
 	GameSession::~GameSession()
 	{
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(nullptr, nullptr);
+		rex::gfx::scene_renderer::instance()->set_lcd_frame(nullptr);
 	}
 
 	void GameSession::post_init()
@@ -68,7 +68,7 @@ namespace pokemon
 		rex::gfx::scene_renderer::instance()->set_palettes(rex::gfx::load_screen_palettes("Pokemon/palettes/dmg.json"));
 
 		// The screen shows the emulated LCD, unless a game state says otherwise
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(&m_hw.lcd(), &m_hw.lcd_changes());
+		rex::gfx::scene_renderer::instance()->set_lcd_frame(m_hw.lcd());
 	}
 	void GameSession::init_hardware()
 	{
@@ -77,13 +77,13 @@ namespace pokemon
 		m_hw.hSCY = 0;
 		// move the window off-screen
 		m_hw.hWY = 144;
-		m_hw.rWY = 144;
-		m_hw.rWX = 7;
+		m_hw.registers().rWY = 144;
+		m_hw.registers().rWX = 7;
 
 		m_hw.clear_bg_map(vram::vBGMap0);
 		m_hw.clear_bg_map(vram::vBGMap1);
 
-		m_hw.rLCDC = g_lcdc_default;
+		m_hw.registers().rLCDC = g_lcdc_default;
 		m_hw.hAutoBGTransferDest = vram::vBGMap1;
 
 		// predef LoadSGB
@@ -133,8 +133,6 @@ namespace pokemon
 
 	void GameSession::run_frame()
 	{
-		m_hw.vblank();
-
 		for (s32 i = 0; i < g_max_state_transitions_per_frame; ++i)
 		{
 			StateTask& current_state_task = *m_state_tree.at(m_state_info.state);
@@ -149,6 +147,7 @@ namespace pokemon
 			transition_to(next_state);
 		}
 
+		// VBlank: hand everything the game code wrote this frame to the LCD
 		m_hw.end_frame();
 	}
 

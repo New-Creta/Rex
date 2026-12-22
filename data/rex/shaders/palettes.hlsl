@@ -17,10 +17,10 @@
 // The other palettes are never read by these games, they only exist so Game Boy Color games could use them.
 // See lcd.hlsl for a caller that picks the palette index based on the sprite's OAM attributes.
 //
-// On a Super Game Boy, the picture gets coloured after the LCD produced it. The screen is split into 20x18 cells of 8x8 pixels
-// and every cell picks 1 of 4 colour palettes, these are background palettes 0-3. This is the "region palette" of a pixel.
-//   background -> background palette of the pixel's cell, the callers pass the region palette to bg_color
-//   sprites    -> background palette of the pixel's cell as well, the Super Game Boy can't tell sprites and the background apart.
+// On a Super Game Boy, the picture gets coloured after the LCD produced it. There's a palette for every 8x8 pixel area of the screen (20x18 in total),
+// picking 1 of 4 colour palettes, these are background palettes 0-3. This is the "region palette" of a pixel.
+//   background -> background palette of the pixel's 8x8 pixel area, the callers pass the region palette to bg_color
+//   sprites    -> background palette of the pixel's 8x8 pixel area as well, the Super Game Boy can't tell sprites and the background apart.
 //                 rOBP0 and rOBP1 still pick the shade, but no longer the colour palette
 // The 4 palettes share colour 0, the game uploads the same colour 0 into all of them.
 // See region_palette in lcd.hlsl.

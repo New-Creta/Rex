@@ -127,15 +127,15 @@ namespace pokemon
 				gfx.load_into_vram(hw, vram::vFont, "Pokemon/gfx/font/font.png");
 				// NintendoCopyrightLogoGraphics, 5 tiles
 				rsl::vector<u8> copyright = gfx.load("Pokemon/gfx/splash/copyright.png");
-				hw.copy_video_data(vram::vTitleLogo2 + tiles(16), copyright.data(), tiles(5));
+				hw.copy_tile_data(vram::vTitleLogo2 + tiles_to_bytes(16), copyright.data(), tiles_to_bytes(5));
 				// GameFreakLogoGraphics, 9 tiles
-				gfx.load_into_vram(hw, vram::vTitleLogo2 + tiles(16 + 5), "Pokemon/gfx/title/gamefreak_inc.png");
+				gfx.load_into_vram(hw, vram::vTitleLogo2 + tiles_to_bytes(16 + 5), "Pokemon/gfx/title/gamefreak_inc.png");
 				// PokemonLogoGraphics, the first $60 tiles go into vTitleLogo, the next $10 tiles into vTitleLogo2
 				rsl::vector<u8> pokemon_logo = gfx.load("Pokemon/gfx/title/pokemon_logo.png");
-				hw.copy_video_data(vram::vTitleLogo, pokemon_logo.data(), tiles(0x60));
-				hw.copy_video_data(vram::vTitleLogo2, pokemon_logo.data() + tiles(0x60), tiles(0x10));
+				hw.copy_tile_data(vram::vTitleLogo, pokemon_logo.data(), tiles_to_bytes(0x60));
+				hw.copy_tile_data(vram::vTitleLogo2, pokemon_logo.data() + tiles_to_bytes(0x60), tiles_to_bytes(0x10));
 				// Version_GFX
-				gfx.load_into_vram(hw, vram::vChars2 + tiles(0x60), "Pokemon/gfx/title/red_version.png");
+				gfx.load_into_vram(hw, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/title/red_version.png");
 
 				// ClearBothBGMaps
 				hw.clear_bg_map(vram::vBGMap0);
@@ -147,7 +147,7 @@ namespace pokemon
 				{
 					for (s32 col = 0; col < 0x10; ++col)
 					{
-						*hw.coord(2 + col, 1 + row) = tile++;
+						*hw.screen_tile_id(2 + col, 1 + row) = tile++;
 					}
 				}
 
@@ -155,18 +155,18 @@ namespace pokemon
 				tile = 0x31;
 				for (s32 col = 0; col < 0x10; ++col)
 				{
-					*hw.coord(2 + col, 7) = tile++;
+					*hw.screen_tile_id(2 + col, 7) = tile++;
 				}
 
 				draw_player_character();
 
 				// put a pokeball in the player's hand
-				*hw.shadow_oam_sprite(g_title_ball_sprite) = 0x74;
+				hw.write_oam_entry_y(g_title_ball_sprite, 0x74);
 
 				// place tiles for title screen copyright
 				for (s32 i = 0; i < static_cast<s32>(sizeof(g_title_screen_copyright_tiles)); ++i)
 				{
-					*hw.coord(2 + i, 17) = g_title_screen_copyright_tiles[i];
+					*hw.screen_tile_id(2 + i, 17) = g_title_screen_copyright_tiles[i];
 				}
 
 				hw.save_screen_tiles_to_buffer2();
@@ -192,7 +192,7 @@ namespace pokemon
 			{
 				m_ctx.palettes.run(SetPal::TitleScreen);
 				hw.gb_pal_normal();
-				hw.rOBP0 = 0b11100100;
+				hw.registers().rOBP0 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
 			});
 
 		// make pokemon logo bounce up and down
@@ -320,20 +320,20 @@ namespace pokemon
 
 		// The buffer stores its tiles column by column
 		rsl::vector<u8> buffer;
-		buffer.resize(tiles(g_front_pic_size * g_front_pic_size), 0);
+		buffer.resize(tiles_to_bytes(g_front_pic_size * g_front_pic_size), 0);
 		for (s32 y = 0; y < height; ++y)
 		{
 			for (s32 x = 0; x < width; ++x)
 			{
-				const u8* src = pic.data() + tiles(y * width + x);
-				u8* dst = buffer.data() + tiles((x + x_offset) * g_front_pic_size + (y + y_offset));
+				const u8* src = pic.data() + tiles_to_bytes(y * width + x);
+				u8* dst = buffer.data() + tiles_to_bytes((x + x_offset) * g_front_pic_size + (y + y_offset));
 				for (s32 i = 0; i < lcd::g_num_bytes_per_tile; ++i)
 				{
 					dst[i] = src[i];
 				}
 			}
 		}
-		hw.copy_video_data(vram::vFrontPic, buffer.data(), buffer.size());
+		hw.copy_tile_data(vram::vFrontPic, buffer.data(), buffer.size());
 
 		// CopyUncompressedPicToHL: hlcoord 5, 10, tile ids placed column by column, starting from 0
 		u8 tile = 0;
@@ -341,7 +341,7 @@ namespace pokemon
 		{
 			for (s32 y = 0; y < g_front_pic_size; ++y)
 			{
-				*hw.coord(5 + x, 10 + y) = tile++;
+				*hw.screen_tile_id(5 + x, 10 + y) = tile++;
 			}
 		}
 	}
@@ -353,19 +353,21 @@ namespace pokemon
 		m_ctx.gfx.load_into_vram(hw, vram::vSprites, "Pokemon/gfx/title/player.png");
 		hw.clear_sprites();
 
+		// The original only writes the Y, X and tile, the attributes stay 0 as clear_sprites left them
 		u8 tile = 0;
 		u8 y = 0x60;
-		u8* sprite = hw.shadow_oam_sprite(0);
+		s32 entry_idx = 0;
 		for (s32 row = 0; row < 7; ++row)
 		{
 			u8 x = 0x5a;
 			for (s32 col = 0; col < 5; ++col)
 			{
-				sprite[0] = y;
-				sprite[1] = x;
-				sprite[2] = tile++;
+				rex::gfx::OamEntry sprite{};
+				sprite.y = y;
+				sprite.x = x;
+				sprite.tile = tile++;
+				hw.write_oam_entry(entry_idx++, sprite);
 				x += 8;
-				sprite += lcd::g_num_bytes_per_oam_entry;
 			}
 			y += 8;
 		}
@@ -375,13 +377,13 @@ namespace pokemon
 	{
 		for (s32 i = 0; i < static_cast<s32>(sizeof(g_version_on_title_screen_text)); ++i)
 		{
-			*m_ctx.hw.coord(7 + i, 8) = g_version_on_title_screen_text[i];
+			*m_ctx.hw.screen_tile_id(7 + i, 8) = g_version_on_title_screen_text[i];
 		}
 	}
 
-	void TitleScreenState::title_screen_copy_tile_map_to_vram(u16 dst)
+	void TitleScreenState::title_screen_copy_tile_map_to_vram(u16 offset)
 	{
-		m_ctx.hw.hAutoBGTransferDest = dst;
+		m_ctx.hw.hAutoBGTransferDest = offset;
 	}
 
 	void TitleScreenState::pick_new_title_mon()
@@ -418,7 +420,7 @@ namespace pokemon
 
 				if (frame.ball_y != 0)
 				{
-					*m_ctx.hw.shadow_oam_sprite(g_title_ball_sprite) = frame.ball_y;
+					m_ctx.hw.write_oam_entry_y(g_title_ball_sprite, frame.ball_y);
 				}
 
 				return numFramesWaited + 1 == frames.size() ? StepResult::Next : StepResult::Wait;
