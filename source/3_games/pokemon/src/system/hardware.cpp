@@ -1,4 +1,4 @@
-#include "pokemon/system/hardware.h"
+﻿#include "pokemon/system/hardware.h"
 
 #include "rex_engine/diagnostics/assert.h"
 
@@ -8,9 +8,6 @@ namespace pokemon
 {
 	namespace
 	{
-		// AutoBgMapTransfer copies a third of the screen every frame
-		constexpr s32 g_num_rows_per_transfer = 6;
-
 		// Convert a character to its tile id, see constants/charmap.asm
 		u8 char_to_tile(char c)
 		{
@@ -25,10 +22,10 @@ namespace pokemon
 		// Split a run of tile ids starting at a video memory offset in 0x1800-0x1FFF into the part in vBGMap0 and the part in vBGMap1.
 		// Calls func(mapIdx, offset in the map, count) for every part, in order
 		template <typename Func>
-		void for_each_tile_map_part(s32 vramOffset, s32 count, Func&& func)
+		void for_each_tile_map_part(s32 dstOffsetInVram, s32 count, Func&& func)
 		{
 			// Offset from the start of the first tile map, the second map follows it directly
-			s32 offset = vramOffset - vram::vBGMap0;
+			s32 offset = dstOffsetInVram - vram::vBGMap0;
 			const s32 end = offset + count;
 			while (offset < end)
 			{
@@ -42,13 +39,11 @@ namespace pokemon
 	}
 
 	Hardware::Hardware()
-		: hSCX(0)
-		, hSCY(0)
-		, hWY(0)
-		, hAutoBGTransferEnabled(false)
-		, hAutoBGTransferDest(vram::vBGMap0)
-		, hAutoBGTransferPortion(0)
-		, m_registers()
+		: m_registers()
+		, m_hscx(0)
+		, m_hscy(0)
+		, m_hwy(0)
+		, m_bg_map_transfer_dest(vram::vBGMap0)
 		, m_oam_data()
 		, m_tilemap()
 		, m_tilemap_backup()
@@ -72,6 +67,44 @@ namespace pokemon
 	const Hardware::Registers& Hardware::registers() const
 	{
 		return m_registers;
+	}
+
+	// ---------------------------------
+	// HRAM used by the VBlank handler
+	// ---------------------------------
+	void Hardware::set_bg_scroll_x(u8 scx)
+	{
+		m_hscx = scx;
+	}
+	void Hardware::set_bg_scroll_y(u8 scy)
+	{
+		m_hscy = scy;
+	}
+	void Hardware::scroll_bg_x(s32 dx)
+	{
+		m_hscx = static_cast<u8>(m_hscx + dx);
+	}
+	void Hardware::scroll_bg_y(s32 dy)
+	{
+		m_hscy = static_cast<u8>(m_hscy + dy);
+	}
+	void Hardware::set_window_y(u8 wy)
+	{
+		m_hwy = wy;
+	}
+	void Hardware::hide_window()
+	{
+		// The first line below the screen, 144
+		set_window_y(static_cast<u8>(rex::gfx::lcd::g_screen_height_px));
+	}
+
+	void Hardware::set_bg_map_transfer_dest(u16 dstOffsetInVram)
+	{
+		// transfer_bg_map writes 18 rows of 20 tile ids, every row starting a bg map row (32 tile ids) further.
+		// The end of the last row has to stay within the tile maps, it's allowed to run from vBGMap0 into vBGMap1
+		const s32 end = dstOffsetInVram + (constants::g_screen_height_in_tiles - 1) * g_bg_map_width + constants::g_screen_width_in_tiles;
+		REX_ASSERT_X(dstOffsetInVram >= vram::vBGMap0 && end <= vram::g_vram_end, "A bg map transfer to offset {:#06x} goes outside of the tile maps", dstOffsetInVram);
+		m_bg_map_transfer_dest = dstOffsetInVram;
 	}
 
 	// ---------------------------------
@@ -136,30 +169,30 @@ namespace pokemon
 		}
 	}
 
-	void Hardware::copy_tile_data(u16 offset, const u8* src, s32 numBytes)
+	void Hardware::copy_tile_data(u16 dstOffsetInVram, const u8* src, s32 numBytes)
 	{
-		REX_ASSERT_X(offset + numBytes <= vram::g_tile_data_end, "Copying outside of tile data, {} bytes to offset {:#06x}", numBytes, offset);
-		m_lcd.write_tile_data(offset, src, numBytes);
+		REX_ASSERT_X(dstOffsetInVram + numBytes <= vram::g_tile_data_end, "Copying outside of tile data, {} bytes to offset {:#06x}", numBytes, dstOffsetInVram);
+		m_lcd.write_tile_data(dstOffsetInVram, src, numBytes);
 	}
-	void Hardware::fill_tile_data(u16 offset, u8 value, s32 numBytes)
+	void Hardware::fill_tile_data(u16 dstOffsetInVram, u8 value, s32 numBytes)
 	{
-		REX_ASSERT_X(offset + numBytes <= vram::g_tile_data_end, "Filling outside of tile data, {} bytes at offset {:#06x}", numBytes, offset);
-		m_lcd.fill_tile_data(offset, value, numBytes);
+		REX_ASSERT_X(dstOffsetInVram + numBytes <= vram::g_tile_data_end, "Filling outside of tile data, {} bytes at offset {:#06x}", numBytes, dstOffsetInVram);
+		m_lcd.fill_tile_data(dstOffsetInVram, value, numBytes);
 	}
 
-	void Hardware::copy_tile_ids(u16 offset, const u8* tileIds, s32 count)
+	void Hardware::copy_tile_ids(u16 dstOffsetInVram, const u8* tileIds, s32 count)
 	{
-		REX_ASSERT_X(offset >= vram::vBGMap0 && offset + count <= vram::g_vram_end, "Copying outside of the tile maps, {} tile ids to offset {:#06x}", count, offset);
-		for_each_tile_map_part(offset, count, [&](s32 mapIdx, s32 offsetInMap, s32 partCount)
+		REX_ASSERT_X(dstOffsetInVram >= vram::vBGMap0 && dstOffsetInVram + count <= vram::g_vram_end, "Copying outside of the tile maps, {} tile ids to offset {:#06x}", count, dstOffsetInVram);
+		for_each_tile_map_part(dstOffsetInVram, count, [&](s32 mapIdx, s32 offsetInMap, s32 partCount)
 		{
 			m_lcd.write_tile_ids(mapIdx, offsetInMap, tileIds, partCount);
 			tileIds += partCount;
 		});
 	}
-	void Hardware::fill_tile_ids(u16 offset, u8 tileId, s32 count)
+	void Hardware::fill_tile_ids(u16 dstOffsetInVram, u8 tileId, s32 count)
 	{
-		REX_ASSERT_X(offset >= vram::vBGMap0 && offset + count <= vram::g_vram_end, "Filling outside of the tile maps, {} tile ids at offset {:#06x}", count, offset);
-		for_each_tile_map_part(offset, count, [&](s32 mapIdx, s32 offsetInMap, s32 partCount)
+		REX_ASSERT_X(dstOffsetInVram >= vram::vBGMap0 && dstOffsetInVram + count <= vram::g_vram_end, "Filling outside of the tile maps, {} tile ids at offset {:#06x}", count, dstOffsetInVram);
+		for_each_tile_map_part(dstOffsetInVram, count, [&](s32 mapIdx, s32 offsetInMap, s32 partCount)
 		{
 			m_lcd.fill_tile_ids(mapIdx, offsetInMap, tileId, partCount);
 		});
@@ -190,9 +223,9 @@ namespace pokemon
 	// ---------------------------------
 	void Hardware::end_frame()
 	{
-		// home/vblank.asm, in the same order as the original
+		// home/vblank.asm, in the same order as the original.
+		// The original's AutoBgMapTransfer isn't done here, the game calls transfer_bg_map itself
 		copy_scroll_registers();
-		auto_bg_map_transfer();
 		copy_oam_data();
 
 		set_line_ranges();
@@ -212,9 +245,9 @@ namespace pokemon
 
 	void Hardware::copy_scroll_registers()
 	{
-		m_registers.rSCX = hSCX;
-		m_registers.rSCY = hSCY;
-		m_registers.rWY = hWY;
+		m_registers.rSCX = m_hscx;
+		m_registers.rSCY = m_hscy;
+		m_registers.rWY = m_hwy;
 	}
 
 	void Hardware::copy_oam_data()
@@ -228,7 +261,7 @@ namespace pokemon
 		using rex::gfx::LcdLineRange;
 		using rex::gfx::LcdRegisters;
 
-		// The frame starts with the registers as they are now, rSCX holding the value just copied from hSCX
+		// The frame starts with the registers as they are now, rSCX holding the value just copied from hSCX (m_hscx)
 		const LcdRegisters frame_registers = lcd_registers();
 
 		rsl::array<LcdLineRange, rex::gfx::lcd::g_screen_height_px> ranges;
@@ -263,30 +296,33 @@ namespace pokemon
 		m_lcd.set_line_ranges(ranges.data(), num_ranges);
 	}
 
-	void Hardware::auto_bg_map_transfer()
+	void Hardware::transfer_bg_map()
 	{
-		// home/vcopy.asm: copy a third of the screen's tile map into the background map every frame
-		if (!hAutoBGTransferEnabled)
+		// AutoBgMapTransfer in home/vcopy.asm copies a third of the tile map every frame while hAutoBGTransferEnabled is set,
+		// because the Game Boy can't copy all of it during a single VBlank. That limit doesn't exist here,
+		// so the whole tile map is copied at once, and only when the game asks for it.
+		// Only tile ids that differ from what's in video memory get marked as changed, so an unchanged tile map uploads nothing.
+		//
+		// It's copied row by row because the rows don't line up: a row of the tile map is 20 tiles (the screen's width),
+		// a row of a bg map is 32 tiles. Every row of the tile map lands at the start of a bg map row, leaving the other 12 tiles of it untouched
+		for (s32 row = 0; row < constants::g_screen_height_in_tiles; ++row)
 		{
-			return;
+			const u16 dst_offset_in_vram = static_cast<u16>(m_bg_map_transfer_dest + row * g_bg_map_width);
+			copy_tile_ids(dst_offset_in_vram, screen_tile_id(0, row), constants::g_screen_width_in_tiles);
 		}
-
-		const s32 first_row = hAutoBGTransferPortion * g_num_rows_per_transfer;
-		for (s32 row = first_row; row < first_row + g_num_rows_per_transfer; ++row)
-		{
-			const u16 offset = static_cast<u16>(hAutoBGTransferDest + row * g_bg_map_width);
-			copy_tile_ids(offset, screen_tile_id(0, row), constants::g_screen_width_in_tiles);
-		}
-
-		hAutoBGTransferPortion = (hAutoBGTransferPortion + 1) % 3;
 	}
 
 	// ---------------------------------
 	// Home routines
 	// ---------------------------------
-	void Hardware::clear_screen()
+	void Hardware::clear_screen(TransferToLcd transferToLcd)
 	{
 		m_tilemap.fill(constants::chars::space);
+
+		if (transferToLcd)
+		{
+			transfer_bg_map();
+		}
 	}
 
 	void Hardware::clear_sprites()
@@ -309,10 +345,10 @@ namespace pokemon
 		fill_tile_ids(vram::vBGMap0, 0, vram::g_vram_end - vram::vBGMap0);
 	}
 
-	void Hardware::clear_bg_map(u16 offset)
+	void Hardware::clear_bg_map(u16 dstOffsetInVram)
 	{
-		REX_ASSERT_X(offset == vram::vBGMap0 || offset == vram::vBGMap1, "Offset {:#06x} isn't the start of a tile map", offset);
-		fill_tile_ids(offset, constants::chars::space, rex::gfx::lcd::g_bg_map_size);
+		REX_ASSERT_X(dstOffsetInVram == vram::vBGMap0 || dstOffsetInVram == vram::vBGMap1, "Offset {:#06x} isn't the start of a tile map", dstOffsetInVram);
+		fill_tile_ids(dstOffsetInVram, constants::chars::space, rex::gfx::lcd::g_bg_map_size);
 	}
 
 	void Hardware::disable_lcd()
@@ -362,13 +398,11 @@ namespace pokemon
 	void Hardware::load_screen_tiles_from_buffer1()
 	{
 		m_tilemap = m_tilemap_backup;
-		hAutoBGTransferEnabled = true;
 	}
 
 	void Hardware::load_screen_tiles_from_buffer2()
 	{
 		m_tilemap = m_tilemap_backup2;
-		hAutoBGTransferEnabled = true;
 	}
 
 	void Hardware::draw_string(ScreenTileCoord start, rsl::string_view text)

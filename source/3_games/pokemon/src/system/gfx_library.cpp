@@ -42,10 +42,10 @@ namespace pokemon
 		return tiles;
 	}
 
-	s32 GfxLibrary::load_into_vram(Hardware& hw, u16 offset, rsl::string_view path) const
+	s32 GfxLibrary::load_into_vram(Hardware& hw, u16 dstOffsetInVram, rsl::string_view path) const
 	{
 		rsl::vector<u8> tiles = load(path);
-		hw.copy_tile_data(offset, tiles.data(), tiles.size());
+		hw.copy_tile_data(dstOffsetInVram, tiles.data(), tiles.size());
 		return tiles.size() / rex::gfx::lcd::g_num_bytes_per_tile;
 	}
 }

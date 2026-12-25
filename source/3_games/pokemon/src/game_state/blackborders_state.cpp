@@ -73,6 +73,7 @@ namespace pokemon
 		place_black_tiles(hw.screen_tile_id(0, 14), constants::g_screen_width_in_tiles * 4);
 		hw.fill_tile_ids(vram::vBGMap1, 1, g_bg_map_width * 4);
 		hw.fill_tile_ids(static_cast<u16>(vram::vBGMap1 + 14 * g_bg_map_width), 1, g_bg_map_width * 4);
+		hw.transfer_bg_map();
 	}
 
 	void BlackBordersState::load_intro_graphics()

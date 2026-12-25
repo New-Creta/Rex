@@ -32,9 +32,6 @@ namespace pokemon
 
 	void CopyrightState::begin()
 	{
-		// PlayIntro
-		m_ctx.hw.hAutoBGTransferEnabled = true;
-
 		// PlayShootingStar
 		m_ctx.palettes.run(SetPal::GameFreakIntro);
 	}
@@ -46,13 +43,14 @@ namespace pokemon
 		{
 		case 0:
 			// LoadCopyrightAndTextBoxTiles
-			hw.hWY = 0;
+			hw.set_window_y(0);
 			hw.clear_screen();
 			break;
 		case g_load_copyright_frame:
 			// LoadTextBoxTilePatterns
 			m_ctx.gfx.load_into_vram(hw, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/font/font_extra.png");
 			load_copyright_tiles();
+			hw.transfer_bg_map();
 			hw.registers().rBGP = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
 			break;
 		case g_clear_copyright_frame:

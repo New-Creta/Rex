@@ -57,6 +57,7 @@
 #include "rex_engine/gfx/resources/depth_stencil_buffer.h"
 #include "rex_engine/gfx/resources/unordered_access_buffer.h"
 #include "rex_engine/gfx/resources/structured_buffer.h"
+#include "rex_engine/gfx/resources/gpu_buffer.h"
 #include "rex_engine/gfx/materials/material.h"
 #include "rex_engine/gfx/system/shader_pipeline.h"
 #include "rex_engine/gfx/shader_reflection/shader_signature.h"
@@ -189,12 +190,18 @@ namespace rex
       virtual rsl::unique_ptr<Sampler2D> create_sampler2d(const SamplerDesc& desc) = 0;
       virtual rsl::unique_ptr<UnorderedAccessBuffer> create_unordered_access_buffer(rsl::memory_size size, const void* data = nullptr) = 0;
       virtual rsl::unique_ptr<StructuredBuffer> create_structured_buffer(rsl::memory_size stride, s32 numElements, const void* data = nullptr) = 0;
-      
+      // Create a plain buffer that shaders read from, parts of it can be bound as constant buffers or byte address buffers
+      virtual rsl::unique_ptr<GpuBuffer> create_gpu_buffer(rsl::memory_size size, rsl::string_view debugName = "Gpu Buffer") = 0;
+
       // --------------------------------
       // View creation
       // --------------------------------
       // Create a shader resource view pointing to a render target
       virtual ResourceView* create_srv(const RenderTargetBase* rt) = 0;
+      // Create a view that lets a shader read part of a buffer as a ByteAddressBuffer.
+      // The offset and size are in bytes. The offset has to be a multiple of g_byte_address_view_alignment
+      // and the size a multiple of g_byte_address_element_size (see gfx/core/gpu_alignment.h)
+      virtual rsl::unique_ptr<ResourceView> create_byte_address_view(const GpuBuffer* buffer, s32 offset, rsl::memory_size size) = 0;
 
       // --------------------------------
       // Contexts

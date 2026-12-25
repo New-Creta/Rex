@@ -87,20 +87,45 @@ namespace pokemon
 		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
-		// PlayIntroScene
+		// PlayIntroScene, engine/movie/intro.asm
+		//
+		// How the screen is drawn
+		// -----------------------
+		// - Gengar is part of the background: its 7x7 tile ids are put on rows 7-13, columns 13-19 of the tile map (intro_copy_tiles).
+		//   Gengar moves by scrolling the background sideways (hSCX), and changes pose by putting other tile ids there.
+		//   The black bars on rows 0-3 and 14-17 are in the background as well, but they span the whole width, so scrolling sideways doesn't show.
+		// - Nidorino is 36 sprites (6x6 tiles), OAM entries 0-35. It moves by moving its sprites, and changes pose
+		//   by pointing them at other tiles: its 3 pictures are 36 tiles each, from tile 0, 36 and 72 (m_intro_nidorino_base_tile).
+		//   Its sprites are drawn behind the background (g_oam_behind_bg): background pixels that aren't colour index 0, like Gengar and the black bars, cover them.
+		// Which bg map the background is drawn from isn't fixed, rLCDC picks it (LcdControl::bg_tile_map_1).
+		// The black borders state set rLCDC to draw the background from vBGMap1 and turned the window off (LcdControl::window_enable),
+		// so the background comes from vBGMap1 here, which is also where transfer_bg_map copies the tile map to.
+		//
+		// The program runs step by step, every frame running steps until one waits (see FrameProgram).
+		// Pressing Start or A (or Up+Select+B) while the mons move or at any of the checks skips to the end of the scene (g_intro_scene_end_label).
+		// Moves (IntroMoveMon) are 2 pixels every 2 frames, animations (AnimateIntroNidorino) apply one change in position every 5 frames.
+		// In an animation every entry is (y, x), added to the position of all of Nidorino's sprites. Negative y moves up, negative x moves left.
+
+		// Step: set up the scene.
 		program.add_instant([this, &hw]()
 			{
+				// The Super Game Boy colours of the scene, and the normal shades for the background and both sprite palettes
 				m_ctx.palettes.run(SetPal::NidorinoIntro);
 				const PaletteRegister palette = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
 				hw.registers().rBGP = palette;
 				hw.registers().rOBP0 = palette;
 				hw.registers().rOBP1 = palette;
-				hw.hSCX = 0;
+				// Start unscrolled: Gengar (columns 13-19, pixels 104-159) is at the right of the screen
+				hw.set_bg_scroll_x(0);
+				// Gengar in its first pose
 				intro_copy_tiles(0);
+				// Nidorino at the left edge of the screen: its left column at OAM x 0 (8 pixels left of the screen), its top row at OAM y 88 (screen line 72)
 				m_base_coord_x = 0;
 				m_base_coord_y = 80;
 				init_intro_nidorino_oam(6, 6);
 			});
+		// Step: the mons move past each other. 40 times: Nidorino moves 2 pixels right and the background scrolls 2 pixels,
+		// which moves Gengar 2 pixels left. After 80 pixels Gengar is on the left of the screen and Nidorino on the right
 		add_intro_move_mon(80 / 2, MoveMon::NidorinoRight);
 
 		const rsl::vector<AnimationStep> animation1 = { { 0, 0 }, { -2, 2 }, { -1, 2 }, { 1, 2 }, { 2, 2 } };
@@ -111,73 +136,105 @@ namespace pokemon
 		const rsl::vector<AnimationStep> animation6 = { { 0, 0 }, { 2, 0 }, { 2, 0 }, { 0, 0 } };
 		const rsl::vector<AnimationStep> animation7 = { { -8, -16 }, { -7, -14 }, { -6, -12 }, { -4, -10 } };
 
+		// Step (set_base_tile): pick which of Nidorino's 3 pictures its sprites show from the next update on
 		auto set_base_tile = [this](u8 baseTile) { m_program.add_instant([this, baseTile]() { m_intro_nidorino_base_tile = baseTile; }); };
+		// Step (copy_tiles): put one of Gengar's 3 poses into the background
 		auto copy_tiles = [this](s32 pose) { m_program.add_instant([this, pose]() { intro_copy_tiles(pose); }); };
 
-		// hip
+		// Nidorino's first picture
 		set_base_tile(0);
+		// Step, hip: a small hop to the right, 3 pixels up and back down while moving 8 pixels right
 		add_animate_intro_nidorino(animation1);
-		// hop
+		// Step, hop: the same hop back to the left
 		add_animate_intro_nidorino(animation2);
+		// Step: wait 10 frames, or skip to the end if the user presses Start or A
 		add_check_for_user_interruption(program, joypad, 10, g_intro_scene_end_label);
 
-		// hip
+		// Step, hip: hop right again
 		add_animate_intro_nidorino(animation1);
-		// hop
+		// Step, hop: and back left
 		add_animate_intro_nidorino(animation2);
+		// Step: wait 30 frames, or skip to the end
 		add_check_for_user_interruption(program, joypad, 30, g_intro_scene_end_label);
 
 		// raise
+		// Step: Gengar's second pose, raising its arm
 		copy_tiles(1);
+		// Step: Gengar moves 8 pixels left, away from Nidorino, by scrolling the background
 		add_intro_move_mon(8 / 2, MoveMon::GengarLeft);
+		// Step: wait 30 frames, or skip to the end
 		add_check_for_user_interruption(program, joypad, 30, g_intro_scene_end_label);
 
 		// slash
+		// Step: Gengar's third pose, slashing
 		copy_tiles(2);
+		// Step: Gengar moves 16 pixels right, towards Nidorino
 		add_intro_move_mon(16 / 2, MoveMon::GengarRight);
-		// hip
+		// Nidorino's second picture
 		set_base_tile(g_num_nidorino_tiles);
+		// Step, hip: Nidorino jumps away from the slash, 20 pixels up and back down while moving 24 pixels right
 		add_animate_intro_nidorino(animation3);
+		// Step: wait 30 frames, or skip to the end
 		add_check_for_user_interruption(program, joypad, 30, g_intro_scene_end_label);
 
+		// Step: Gengar moves 8 pixels back left
 		add_intro_move_mon(8 / 2, MoveMon::GengarLeft);
+		// Step: Gengar back in its first pose
 		copy_tiles(0);
+		// Step: wait 60 frames, or skip to the end
 		add_check_for_user_interruption(program, joypad, 60, g_intro_scene_end_label);
 
-		// hip
+		// Nidorino's first picture
 		set_base_tile(0);
+		// Step, hip: a hop to the left, 12 pixels up and back down while moving 16 pixels left
 		add_animate_intro_nidorino(animation4);
-		// hop
+		// Step, hop: the same hop back to the right
 		add_animate_intro_nidorino(animation5);
+		// Step: wait 20 frames, or skip to the end
 		add_check_for_user_interruption(program, joypad, 20, g_intro_scene_end_label);
 
+		// Nidorino's second picture
 		set_base_tile(g_num_nidorino_tiles);
+		// Step: Nidorino crouches, moving 4 pixels down
 		add_animate_intro_nidorino(animation6);
+		// Step: wait 30 frames, or skip to the end
 		add_check_for_user_interruption(program, joypad, 30, g_intro_scene_end_label);
 
 		// lunge
+		// Nidorino's third picture
 		set_base_tile(g_num_nidorino_tiles * 2);
+		// Step: Nidorino leaps at Gengar, 25 pixels up while moving 52 pixels left.
+		// Unlike the other animations this one doesn't start with (0, 0), it starts moving right away
 		add_animate_intro_nidorino(animation7);
 
 		program.add_label(g_intro_scene_end_label);
 
 		// PlayIntro: fade out and clean up
+		// Steps: GBFadeOutToWhite, 3 palettes that make every shade lighter, 8 frames each, ending all white
 		add_gb_fade_out_to_white();
+		// Step: undo the sideways scroll and remove Nidorino's sprites
 		program.add_instant([&hw]()
 			{
-				hw.hSCX = 0;
-				hw.hAutoBGTransferEnabled = false;
+				hw.set_bg_scroll_x(0);
 				hw.clear_sprites();
 			});
+		// Step: wait a frame (PlayIntro's DelayFrame)
 		program.add_delay_frames(1);
 
 		// home/init.asm: after PlayIntro, reset the hardware for the title screen
+		// Step: the screen is white, empty everything for the title screen
 		program.add_instant([&hw]()
 			{
+				// The original turns the LCD off because it can't clear video memory while the LCD is drawing.
+				// Setting rLCDC below turns it back on in this same step, so here it has no visible effect
 				hw.disable_lcd();
+				// All tile data and both bg maps to 0
 				hw.clear_vram();
+				// Normal shades again, nothing shows because video memory is empty
 				hw.gb_pal_normal();
 				hw.clear_sprites();
+				// Undo what the black borders state changed: the background is drawn from vBGMap0 again,
+				// the window from vBGMap1 and the window is turned back on. The title screen relies on this
 				hw.registers().rLCDC = g_lcdc_default;
 			});
 	}
@@ -193,6 +250,7 @@ namespace pokemon
 				*m_ctx.hw.screen_tile_id(13 + x, 7 + y) = tilemap[y * 7 + x];
 			}
 		}
+		m_ctx.hw.transfer_bg_map();
 	}
 
 	void FightSceneState::init_intro_nidorino_oam(s32 numColumns, s32 numRows)
@@ -257,13 +315,13 @@ namespace pokemon
 					m_base_coord_x = 2;
 					m_base_coord_y = 0;
 					update_intro_nidorino_oam();
-					hw.hSCX += 2;
+					hw.scroll_bg_x(2);
 					break;
 				case MoveMon::GengarLeft:
-					hw.hSCX += 2;
+					hw.scroll_bg_x(2);
 					break;
 				case MoveMon::GengarRight:
-					hw.hSCX -= 2;
+					hw.scroll_bg_x(-2);
 					break;
 				}
 

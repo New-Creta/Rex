@@ -87,6 +87,11 @@ namespace rex
     {
       transition_buffer(resource, d3d::dx12_resource(resource), state);
     }
+    // Transition a gpu buffer's resource state
+    void DxRenderContext::transition_buffer(GpuBuffer* resource, ResourceState state)
+    {
+      transition_buffer(resource, d3d::dx12_resource(resource), state);
+    }
     // Transition a upload buffer's resource state
     void DxRenderContext::transition_buffer(UploadBuffer* resource, ResourceState state)
     {
@@ -317,6 +322,13 @@ namespace rex
       DxStructuredBuffer* dx_sb = d3d::to_dx12(buffer);
       transition_buffer(buffer, ResourceState::CopyDest);
       update_buffer(dx_sb->dx_object(), data, size, offset);
+    }
+    // Update part of a gpu buffer's data
+    void DxRenderContext::update_buffer(GpuBuffer* buffer, const void* data, rsl::memory_size size, s32 offset)
+    {
+      REX_ASSERT_X(offset >= 0 && size.size_in_bytes() + offset <= buffer->size().size_in_bytes(), "Would write outside of the bounds of a resource.");
+      transition_buffer(buffer, ResourceState::CopyDest);
+      update_buffer(d3d::dx12_resource(buffer), data, size, offset);
     }
 
     UploadDataAllocation DxRenderContext::allocate_upload_region(rsl::memory_size size)

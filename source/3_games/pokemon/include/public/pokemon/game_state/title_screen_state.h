@@ -36,8 +36,8 @@ namespace pokemon
 		void draw_player_character();
 		// PrintGameVersionOnTitleScreen
 		void print_game_version_on_title_screen();
-		// TitleScreenCopyTileMapToVRAM, without the Delay3. The offset is into video memory, a tile map plus possibly an offset into it
-		void title_screen_copy_tile_map_to_vram(u16 offset);
+		// TitleScreenCopyTileMapToVRAM, without the Delay3. dstOffsetInVram is into video memory, a tile map plus possibly an offset into it
+		void title_screen_copy_tile_map_to_vram(u16 dstOffsetInVram);
 		// TitleScreenPickNewMon: pick a random mon, different from the current one
 		void pick_new_title_mon();
 		bool is_starter(s32 titleMonIdx) const;

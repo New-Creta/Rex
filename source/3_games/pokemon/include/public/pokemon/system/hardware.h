@@ -9,12 +9,16 @@
 #include "rex_std/string_view.h"
 #include "rex_std/vector.h"
 #include "rex_std/bonus/math/point.h"
+#include "rex_std/bonus/utility/yes_no.h"
 
 namespace pokemon
 {
 	// A tile of the screen: x is the column (0-19), y is the row (0-17), (0, 0) is the tile at the top left.
 	// These count tiles of 8x8 pixels, not pixels
 	using ScreenTileCoord = rsl::pointi32;
+
+	// Whether a change to the tile map gets copied into video memory right away (see Hardware::transfer_bg_map), so it shows up on the LCD
+	DEFINE_YES_NO_ENUM(TransferToLcd);
 
 	// The size in bytes of a number of tiles, every tile being 16 bytes.
 	// The "tiles" macro in the original game (macros/gfx.asm), eg. "ds $80 tiles" reserves the bytes of $80 tiles
@@ -100,7 +104,7 @@ namespace pokemon
 	//
 	// A frame goes as follows:
 	// 1) game code:   writes registers, video memory, the CPU's copy of OAM, the screen's tile map and hSCX/hSCY/hWY, exactly like the original game
-	// 2) end_frame(): the same work the original VBlank handler does (copy scroll registers, auto bg map transfer, OAM DMA),
+	// 2) end_frame(): the same work the original VBlank handler does (copy scroll registers, OAM DMA),
 	//                 then hands the registers to the LcdFrame, including mid frame changes
 	// 3) the renderer draws the LcdFrame
 	//
@@ -144,23 +148,36 @@ namespace pokemon
 		// ---------------------------------
 		// HRAM used by the VBlank handler
 		// ---------------------------------
-		// The game writes these instead of rSCX, rSCY and rWY. VBlank copies them into the registers,
-		// so the registers only change between frames and never while the LCD is drawing
-		u8 hSCX;
-		u8 hSCY;
-		u8 hWY;
-		// Copy the screen's tile map into video memory, a third of it every frame
-		bool hAutoBGTransferEnabled;
-		// The tile map the screen's tile map gets copied into, as an offset into video memory (vBGMap0 or vBGMap1, possibly plus an offset into the map)
-		u16 hAutoBGTransferDest;
-		// The third of the screen's tile map that gets copied next: 0 is the top, 1 the middle and 2 the bottom
-		u8 hAutoBGTransferPortion;
+		// The background scroll and window position for the next frame. The game sets these instead of rSCX, rSCY and rWY,
+		// end_frame() copies them into the registers, so the registers only change between frames and never while the LCD is drawing.
+		//
+		// Set the background scroll X, hSCX in the original game
+		void set_bg_scroll_x(u8 scx);
+		// Set the background scroll Y, hSCY in the original game
+		void set_bg_scroll_y(u8 scy);
+		// Scroll the background by a number of pixels, wrapping around like the byte hSCX is in the original game
+		void scroll_bg_x(s32 dx);
+		// Scroll the background by a number of pixels, wrapping around like the byte hSCY is in the original game
+		void scroll_bg_y(s32 dy);
+		// Set the screen line the top of the window is at, hWY in the original game.
+		// The window covers the screen from that line down to the bottom, see hide_window to not show it at all
+		void set_window_y(u8 wy);
+		// Move the window below the screen so none of it is drawn.
+		// The window covers the screen from line hWY down to the bottom. The screen's lines are 0-143,
+		// so with hWY at 144 (0x90 in the original game) the window starts below the last line and covers nothing.
+		// This is how the original game hides the window, instead of turning it off in rLCDC
+		void hide_window();
+
+		// Set the bg map transfer_bg_map copies the tile map into, hAutoBGTransferDest in the original game.
+		// dstOffsetInVram is an offset into video memory, vBGMap0 or vBGMap1 possibly plus an offset into the map.
+		// The whole 20x18 tile map has to fit inside the tile maps from there, this asserts if it doesn't
+		void set_bg_map_transfer_dest(u16 dstOffsetInVram);
 
 		// ---------------------------------
 		// Memory access
 		// ---------------------------------
 		// The tile id at a tile coordinate of the screen in the screen's tile map, (0, 0) is the top left, 20x18 tiles in total.
-		// The screen's tile map holds tile ids, not tile data, auto_bg_map_transfer copies it into a tile map in video memory.
+		// The screen's tile map holds tile ids, not tile data, transfer_bg_map copies it into a bg map in video memory.
 		// The tile ids are stored row by row, so the tile ids after the returned one continue along the row and wrap onto the next row.
 		// This is hlcoord/decoord/bccoord in the assembly code (macros/coords.asm), "coord" being a tile coordinate of the screen.
 		u8* screen_tile_id(s32 x, s32 y);
@@ -171,7 +188,7 @@ namespace pokemon
 		// The copy can only be changed through the functions below, every entry index has to be 0-39.
 		//
 		// An entry of the CPU's copy of OAM
-		rex::gfx::OamEntry oam_entry(s32 entryIdx) const;
+		const rex::gfx::OamEntry& oam_entry(s32 entryIdx) const;
 		// Overwrite an entry
 		void write_oam_entry(s32 entryIdx, const rex::gfx::OamEntry& entry);
 		// Change the Y of an entry, keeping the rest. Y 160 or more puts the sprite below the screen
@@ -183,16 +200,24 @@ namespace pokemon
 		// Copy a number of entries to another index, the source and destination are allowed to overlap
 		void copy_oam_entries(s32 dstEntryIdx, s32 srcEntryIdx, s32 count);
 
-		// Copy tile data into video memory. The offset is in bytes from the start of video memory and has to be within the tile data,
+		// Copy tile data into video memory. dstOffsetInVram is in bytes from the start of video memory and has to be within the tile data,
 		// 0x0000-0x17FF (vChars0, vChars1 and vChars2), see the vram namespace
-		void copy_tile_data(u16 offset, const u8* src, s32 numBytes);
-		// Set tile data in video memory to a single value, the offset has to be within 0x0000-0x17FF. FillMemory in the original game
-		void fill_tile_data(u16 offset, u8 value, s32 numBytes);
-		// Copy tile ids into the tile maps in video memory. The offset is in bytes from the start of video memory and has to be within the tile maps,
+		void copy_tile_data(u16 dstOffsetInVram, const u8* src, s32 numBytes);
+		// Set tile data in video memory to a single value, dstOffsetInVram has to be within 0x0000-0x17FF. FillMemory in the original game
+		void fill_tile_data(u16 dstOffsetInVram, u8 value, s32 numBytes);
+		// Copy tile ids into the tile maps in video memory. dstOffsetInVram is in bytes from the start of video memory and has to be within the tile maps,
 		// 0x1800-0x1FFF (vBGMap0 and vBGMap1), see the vram namespace. Can run from vBGMap0 into vBGMap1
-		void copy_tile_ids(u16 offset, const u8* tileIds, s32 count);
-		// Set tile ids in the tile maps to a single tile id, the offset has to be within 0x1800-0x1FFF. FillMemory in the original game
-		void fill_tile_ids(u16 offset, u8 tileId, s32 count);
+		void copy_tile_ids(u16 dstOffsetInVram, const u8* tileIds, s32 count);
+		// Set tile ids in the tile maps to a single tile id, dstOffsetInVram has to be within 0x1800-0x1FFF. FillMemory in the original game
+		void fill_tile_ids(u16 dstOffsetInVram, u8 tileId, s32 count);
+
+		// AutoBgMapTransfer in the original game: copy the whole tile map the game builds the screen in (see screen_tile_id)
+		// into the bg map in video memory set with set_bg_map_transfer_dest. Video memory gets uploaded to the GPU at the end of the frame,
+		// so this is what makes changes to the tile map show up.
+		// Call it after changing the tile map, wherever the original game sets hAutoBGTransferEnabled or relies on it being set.
+		// The original copies a third of the tile map per frame and waits 3 frames for all of it to arrive (Delay3).
+		// Here it's copied at once, the Delay3 after it is kept so the timing matches the original
+		void transfer_bg_map();
 
 		// Change rSCX starting at a scanline, the same as waiting for rLY and then writing rSCX.
 		// Only affects the current frame
@@ -212,8 +237,7 @@ namespace pokemon
 		// Frame
 		// ---------------------------------
 		// Call once the game code of a frame is done. Does the work of the original game's VBlank handler (home/vblank.asm):
-		// - copies hSCX, hSCY and hWY into rSCX, rSCY and rWY
-		// - copies a third of the screen's tile map into the tile map at hAutoBGTransferDest, if the auto bg map transfer is enabled
+		// - copies the next frame's scroll and window position (hSCX, hSCY and hWY) into rSCX, rSCY and rWY
 		// - copies the CPU's copy of OAM into OAM (OAM DMA)
 		// and then hands the registers to the LcdFrame, split up into ranges of scanlines when rSCX was changed in the middle of the frame
 		void end_frame();
@@ -223,20 +247,23 @@ namespace pokemon
 		// ---------------------------------
 		// Home routines
 		// ---------------------------------
-		// ClearScreen fills the tile map and then waits 3 frames, the caller is responsible for the wait
-		void clear_screen();
+		// ClearScreen fills the tile map with spaces and then waits 3 frames, the caller is responsible for the wait.
+		// By default the cleared tile map is transferred into video memory, so the screen shows up cleared.
+		// Pass TransferToLcd::no where the original clears with hAutoBGTransferEnabled turned off,
+		// to keep the old screen on the LCD while the next one is built
+		void clear_screen(TransferToLcd transferToLcd = TransferToLcd::yes);
 		void clear_sprites();
 		void hide_sprites();
 		void clear_vram();
-		// ClearBgMap: fill a tile map with spaces, the offset is vBGMap0 or vBGMap1
-		void clear_bg_map(u16 offset);
+		// ClearBgMap: fill a tile map with spaces, dstOffsetInVram is vBGMap0 or vBGMap1
+		void clear_bg_map(u16 dstOffsetInVram);
 		void disable_lcd();
 		void enable_lcd();
 		void gb_pal_normal();
 		void gb_pal_white_out();
 		void load_gb_pal();
 		// SaveScreenTilesToBuffer1/2 and LoadScreenTilesFromBuffer1/2: save the screen's tile map into one of its backups, or restore it.
-		// Loading also turns on the auto bg map transfer, so the restored screen shows up over the next 3 frames
+		// The original's loading also sets hAutoBGTransferEnabled, here call transfer_bg_map to show the restored screen
 		void save_screen_tiles_to_buffer1();
 		void save_screen_tiles_to_buffer2();
 		void load_screen_tiles_from_buffer1();
@@ -251,9 +278,8 @@ namespace pokemon
 		void draw_text_box_border(ScreenTileCoord topLeft, s32 height, s32 width);
 
 	private:
-		// hSCX, hSCY and hWY are the values the game wants for the next frame, VBlank copies them into the registers
+		// The scroll and window position are the values the game wants for the next frame, VBlank copies them into the registers
 		void copy_scroll_registers();
-		void auto_bg_map_transfer();
 		// hDMARoutine: copy the CPU's copy of OAM into OAM
 		void copy_oam_data();
 		// Hand the registers to the LcdFrame, one range of scanlines per mid frame change of rSCX
@@ -271,12 +297,19 @@ namespace pokemon
 		// The hardware registers, see Registers
 		Registers m_registers;
 
+		// The scroll and window position for the next frame, hSCX, hSCY and hWY in the original game (ram/hram.asm). See set_bg_scroll_x
+		u8 m_hscx;
+		u8 m_hscy;
+		u8 m_hwy;
+		// The bg map transfer_bg_map copies the tile map into, hAutoBGTransferDest in the original game. See set_bg_map_transfer_dest
+		u16 m_bg_map_transfer_dest;
+
 		// The CPU's copy of OAM, wShadowOAM in the original game (ram/wram.asm). See oam_entry
 		rex::gfx::Oam m_oam_data;
 
 		// The screen's tile map, wTileMap in the original game (ram/wram.asm). 20x18 tile ids, row by row, see screen_tile_id.
 		// The game builds the screen in here, instead of writing the tile maps in video memory directly,
-		// because video memory can only be written while the LCD isn't drawing. auto_bg_map_transfer copies it into video memory
+		// because video memory can only be written while the LCD isn't drawing. transfer_bg_map copies it into video memory
 		rsl::array<u8, constants::g_screen_area_in_tiles> m_tilemap;
 
 		// Copies of the screen's tile map the game can save the screen into and restore it from later,

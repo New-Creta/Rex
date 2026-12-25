@@ -4,6 +4,9 @@
 #include "rex_engine/gfx/system/shader_library.h"
 #include "rex_engine/gfx/system/render_context.h"
 
+#include "rex_engine/gfx/core/gpu_alignment.h"
+#include "rex_engine/memory/pointer_math.h"
+
 #include "rex_engine/filesystem/path.h"
 
 #include "glm/vec2.hpp"
@@ -39,9 +42,38 @@ namespace rex
 				u32 obp1;
 			};
 
-			// A constant buffer can only be bound at a multiple of 256 bytes, so every slot of registers takes up 256 bytes
-			constexpr s32 g_registers_slot_size = 256;
+			// Every slot of registers is a constant buffer of its own, so every slot takes up the constant buffer alignment
+			constexpr s32 g_registers_slot_size = g_constant_buffer_alignment;
 			static_assert(sizeof(LcdRegistersGpu) <= g_registers_slot_size, "The registers don't fit in a slot");
+
+			// Layout of the GPU memory, everything the pass keeps on the GPU in a single buffer.
+			// The constant buffers come first, as they start at a multiple of g_constant_buffer_alignment (256 bytes)
+			// The byte address views follow, each starting at a multiple of g_byte_address_view_alignment (16 bytes)
+			// with a size that's a multiple of g_byte_address_element_size (4 bytes)
+			//
+			//     0 - 36863: LcdRegisters, 1 slot of 256 bytes per scanline (the most ranges of scanlines a frame can have)
+			// 36864 - 37119: LcdMetaData
+			// 37120 - 45311: Vram (8192 bytes)
+			// 45312 - 45471: Oam (160 bytes)
+			// 45472 - 45831: SgbAttributes (360 bytes, 1 per 8x8 pixel area of the screen)
+			constexpr s32 g_registers_offset = 0;
+			constexpr s32 g_registers_size = g_registers_slot_size * lcd::g_screen_height_px;
+			constexpr s32 g_metadata_offset = align(g_registers_offset + g_registers_size, g_constant_buffer_alignment);
+			constexpr s32 g_metadata_size = align(static_cast<s32>(sizeof(LcdMetaData)), g_constant_buffer_alignment);
+			constexpr s32 g_vram_offset = align(g_metadata_offset + g_metadata_size, g_byte_address_view_alignment);
+			constexpr s32 g_vram_size = align(static_cast<s32>(sizeof(Vram)), g_byte_address_element_size);
+			constexpr s32 g_oam_offset = align(g_vram_offset + g_vram_size, g_byte_address_view_alignment);
+			constexpr s32 g_oam_size = align(static_cast<s32>(sizeof(Oam)), g_byte_address_element_size);
+			constexpr s32 g_sgb_attributes_offset = align(g_oam_offset + g_oam_size, g_byte_address_view_alignment);
+			constexpr s32 g_sgb_attributes_size = align(static_cast<s32>(sizeof(SgbAttributeMap)), g_byte_address_element_size);
+			constexpr s32 g_gpu_memory_size = g_sgb_attributes_offset + g_sgb_attributes_size;
+
+			// The layout in the comment above
+			static_assert(g_metadata_offset == 36864, "The layout of the GPU memory changed: invalid metadata offset. Update the comment above");
+			static_assert(g_vram_offset == 37120, "The layout of the GPU memory changed: invalid vram offset. Update the comment above");
+			static_assert(g_oam_offset == 45312, "The layout of the GPU memory changed: invalid oam offset. Update the comment above");
+			static_assert(g_sgb_attributes_offset == 45472, "The layout of the GPU memory changed: invalid sgb attributes offset. Update the comment above");
+			static_assert(g_gpu_memory_size == 45832, "The layout of the GPU memory changed: invalid gpu memory size. Update the comment above");
 
 			// Where the tile maps start in video memory, in bytes from $8000
 			constexpr s32 g_tile_maps_offset = lcd::g_num_vram_tiles * lcd::g_num_bytes_per_tile;
@@ -94,11 +126,8 @@ namespace rex
 			upload_metadata(renderCtx, frame);
 			frame.changes().clear();
 
-			renderCtx->transition_buffer(m_vram_gpu.get(), ResourceState::PixelShaderResource);
-			renderCtx->transition_buffer(m_oam_gpu.get(), ResourceState::PixelShaderResource);
-			renderCtx->transition_buffer(m_sgb_attributes_gpu.get(), ResourceState::PixelShaderResource);
-			renderCtx->transition_buffer(m_metadata_cb.get(), ResourceState::VertexAndConstantBuffer);
-			renderCtx->transition_buffer(m_registers_cb.get(), ResourceState::VertexAndConstantBuffer);
+			// The GPU memory is read as constant buffers and as byte address buffers in the same draw
+			renderCtx->transition_buffer(m_gpu_memory.get(), ResourceState::VertexAndConstantBuffer | ResourceState::PixelShaderResource);
 
 			bind_to(renderCtx);
 			m_quad->bind_to(renderCtx);
@@ -140,21 +169,21 @@ namespace rex
 
 		void LcdPass::init_gpu_memory(RenderContext* /*renderCtx*/)
 		{
-			m_vram_gpu = gal::instance()->create_unordered_access_buffer(sizeof(Vram));
-			set("Vram", m_vram_gpu.get());
+			m_gpu_memory = gal::instance()->create_gpu_buffer(g_gpu_memory_size, "LCD Memory");
 
-			m_oam_gpu = gal::instance()->create_unordered_access_buffer(sizeof(Oam));
-			set("Oam", m_oam_gpu.get());
+			m_vram_view = gal::instance()->create_byte_address_view(m_gpu_memory.get(), g_vram_offset, g_vram_size);
+			set("Vram", m_vram_view.get());
 
-			m_sgb_attributes_gpu = gal::instance()->create_unordered_access_buffer(sizeof(SgbAttributeMap));
-			set("SgbAttributes", m_sgb_attributes_gpu.get());
+			m_oam_view = gal::instance()->create_byte_address_view(m_gpu_memory.get(), g_oam_offset, g_oam_size);
+			set("Oam", m_oam_view.get());
 
-			m_metadata_cb = gal::instance()->create_constant_buffer(sizeof(LcdMetaData), "LCD Meta Data");
-			set("LcdMetaData", m_metadata_cb.get());
+			m_sgb_attributes_view = gal::instance()->create_byte_address_view(m_gpu_memory.get(), g_sgb_attributes_offset, g_sgb_attributes_size);
+			set("SgbAttributes", m_sgb_attributes_view.get());
+
+			set("LcdMetaData", m_gpu_memory.get(), g_metadata_offset);
 
 			// The slot of a range gets bound before it's drawn, start out pointing at the first slot
-			m_registers_cb = gal::instance()->create_constant_buffer(g_registers_slot_size * lcd::g_screen_height_px, "LCD Registers");
-			set("LcdRegisters", m_registers_cb.get());
+			set("LcdRegisters", m_gpu_memory.get(), g_registers_offset);
 		}
 
 		void LcdPass::upload_memory(RenderContext* renderCtx, const LcdFrame& frame)
@@ -163,10 +192,10 @@ namespace rex
 			const u8* vram = reinterpret_cast<const u8*>(&frame.vram());
 
 			// Tiles, uploaded as a start tile and a number of tiles
-			for (LcdChangedRange tiles = changes.next_changed_tiles(0); tiles.count > 0; tiles = changes.next_changed_tiles(tiles.first + tiles.count))
+			for (LcdChangedRange tiles = changes.next_changed_tiles(); tiles.count > 0; tiles = changes.next_changed_tiles(tiles.first + tiles.count))
 			{
 				const s32 offset = tiles.first * lcd::g_num_bytes_per_tile;
-				renderCtx->update_buffer(m_vram_gpu.get(), vram + offset, tiles.count * lcd::g_num_bytes_per_tile, offset);
+				renderCtx->update_buffer(m_gpu_memory.get(), vram + offset, tiles.count * lcd::g_num_bytes_per_tile, g_vram_offset + offset);
 			}
 
 			// Tile maps, uploaded row by row, only the columns that changed
@@ -179,7 +208,7 @@ namespace rex
 					if (columns.count > 0)
 					{
 						const s32 offset = g_tile_maps_offset + map_idx * lcd::g_bg_map_size + row * lcd::g_bg_map_width + columns.first;
-						renderCtx->update_buffer(m_vram_gpu.get(), vram + offset, columns.count, offset);
+						renderCtx->update_buffer(m_gpu_memory.get(), vram + offset, columns.count, g_vram_offset + offset);
 					}
 				}
 			}
@@ -189,13 +218,13 @@ namespace rex
 			for (LcdChangedRange entries = changes.next_changed_oam_entries(0); entries.count > 0; entries = changes.next_changed_oam_entries(entries.first + entries.count))
 			{
 				const s32 offset = entries.first * static_cast<s32>(sizeof(OamEntry));
-				renderCtx->update_buffer(m_oam_gpu.get(), oam + entries.first, entries.count * static_cast<s32>(sizeof(OamEntry)), offset);
+				renderCtx->update_buffer(m_gpu_memory.get(), oam + entries.first, entries.count * static_cast<s32>(sizeof(OamEntry)), g_oam_offset + offset);
 			}
 
 			// The attribute map only changes when the game sends a palette command, so it's uploaded as a whole
 			if (changes.sgb_attributes_changed())
 			{
-				renderCtx->update_buffer(m_sgb_attributes_gpu.get(), frame.sgb_attributes().data(), static_cast<s32>(sizeof(SgbAttributeMap)));
+				renderCtx->update_buffer(m_gpu_memory.get(), frame.sgb_attributes().data(), static_cast<s32>(sizeof(SgbAttributeMap)), g_sgb_attributes_offset);
 			}
 		}
 
@@ -210,7 +239,7 @@ namespace rex
 				}
 
 				const LcdRegistersGpu gpu_registers = to_gpu(registers);
-				renderCtx->update_buffer(m_registers_cb.get(), &gpu_registers, sizeof(gpu_registers), i * g_registers_slot_size);
+				renderCtx->update_buffer(m_gpu_memory.get(), &gpu_registers, sizeof(gpu_registers), g_registers_offset + i * g_registers_slot_size);
 
 				m_uploaded_registers[i] = registers;
 				m_is_registers_slot_uploaded[i] = true;
@@ -229,7 +258,7 @@ namespace rex
 			metadata.inv_render_target_size.y = 1.0f / m_render_target->height();
 			metadata.sgb_enabled = frame.is_sgb_enabled() ? 1 : 0;
 
-			renderCtx->update_buffer(m_metadata_cb.get(), &metadata, sizeof(metadata));
+			renderCtx->update_buffer(m_gpu_memory.get(), &metadata, sizeof(metadata), g_metadata_offset);
 			m_uploaded_sgb_enabled = frame.is_sgb_enabled();
 		}
 
@@ -242,7 +271,7 @@ namespace rex
 			const f32 bottom = height * endLine / lcd::g_screen_height_px;
 			renderCtx->set_scissor_rect(ScissorRect(0.0f, top, width, bottom));
 
-			const u64 registers_address = m_registers_cb->gpu_address() + static_cast<u64>(registersSlot) * g_registers_slot_size;
+			const u64 registers_address = m_gpu_memory->gpu_address() + g_registers_offset + static_cast<u64>(registersSlot) * g_registers_slot_size;
 			renderCtx->bind_constant_buffer(slot("LcdRegisters"), registers_address);
 
 			m_quad->draw(renderCtx);

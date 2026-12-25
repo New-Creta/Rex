@@ -113,10 +113,31 @@ namespace pokemon
 		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
-		// AnimateShootingStar
+		// AnimateShootingStar, engine/movie/splash.asm
+		//
+		// How the screen is drawn
+		// -----------------------
+		// The background is what the black borders state left: black bars on rows 0-3 and 14-17, blank tile 0 in between.
+		// Which bg map the background is drawn from isn't fixed, rLCDC picks it (LcdControl::bg_tile_map_1).
+		// The black borders state set rLCDC to draw the background from vBGMap1 and turned the window off (LcdControl::window_enable),
+		// so the background comes from vBGMap1 here, which is also where transfer_bg_map copies the tile map to.
+		// Everything that moves in this state is a sprite, nothing scrolls:
+		// - the Game Freak logo and text: 16 sprites, OAM entries 24-39, using sprite palette 0 (rOBP0)
+		// - the big shooting star: 4 sprites (2x2 tiles), OAM entries 0-3, using sprite palette 1 (rOBP1)
+		// - the small falling stars: up to 24 sprites, OAM entries 0-23 once the big star is gone, also using rOBP1
+		// A sprite's OAM position is its screen position plus (8, 16), so a sprite at OAM y 160 is right below the screen.
+		//
+		// The program runs step by step, every frame running steps until one waits (see FrameProgram).
+		// Pressing Start or A (or Up+Select+B) at any of the checks skips the rest of the animation, jumping to g_shooting_star_interrupted_label.
+
+		// Step: load the star tiles, set the sprite palettes and put the logo and the big star into OAM.
+		// The big star starts at the top right, just above the screen
 		program.add_instant([this]() { load_shooting_star_graphics(); });
 
-		// Move the big star down and left across the screen.
+		// Step: move the big star down and left across the screen.
+		// Every frame its 4 sprites move 4 pixels left and 4 pixels down, until the star is below the bottom of the screen (OAM y 160).
+		// That takes 40 frames, the star crosses the screen diagonally from the top right to the bottom left, passing over the logo.
+		// The first frame only moves it, every frame after that first checks whether the user wants to skip
 		program.add([this, &hw](s32 numFramesWaited)
 			{
 				if (numFramesWaited > 0)
@@ -140,7 +161,7 @@ namespace pokemon
 				return StepResult::Wait;
 			});
 
-		// Clear big star OAM.
+		// Step: clear big star OAM. Its sprites are put at OAM y 160, below the screen, so none of them is visible
 		program.add_instant([&hw]()
 			{
 				for (s32 i = 0; i < 4; ++i)
@@ -149,9 +170,11 @@ namespace pokemon
 				}
 			});
 
-		// Make Gamefreak logo flash.
+		// Make Gamefreak logo flash, 3 times.
+		// The logo's sprites use rOBP0, so changing which shade each colour index of rOBP0 has recolours the whole logo at once.
 		for (s32 i = 0; i < 3; ++i)
 		{
+			// Step: shift the shades of rOBP0 by one colour index
 			program.add_instant([&hw]()
 				{
 					// rrc [hl] twice: rotates the register 2 bits to the right.
@@ -159,11 +182,14 @@ namespace pokemon
 					const rex::gfx::PaletteRegister old_palette = hw.registers().rOBP0;
 					hw.registers().rOBP0 = rex::gfx::PaletteRegister::from_shades(old_palette.color0_shade, old_palette.color3_shade, old_palette.color2_shade, old_palette.color1_shade);
 				});
+			// Step: show the logo in these colours for 10 frames, or skip ahead if the user presses Start or A
 			add_check_for_user_interruption(program, joypad, 10, g_shooting_star_interrupted_label);
 		}
 
-		// Copy 24 instances of the small stars OAM data.
-		// Note that their coordinates put them off-screen.
+		// Step: copy 24 instances of the small stars OAM data into OAM entries 0-23.
+		// Note that their coordinates put them off-screen: OAM (0, 0) is 8 pixels left of and 16 pixels above the screen.
+		// They're drawn behind the background (g_oam_behind_bg): background pixels that aren't colour index 0 cover them.
+		// No star moves until a wave puts it on the screen
 		program.add_instant([this, &hw]()
 			{
 				for (s32 i = 0; i < 24; ++i)
@@ -174,9 +200,13 @@ namespace pokemon
 			});
 
 		// Animate the small stars falling from the Gamefreak logo.
+		// The stars come in 6 waves (g_small_stars_waves), the last 2 waves are empty, they only give the stars already falling more time.
+		// A new wave always goes into OAM entries 20-23. After a wave has fallen for a while, all entries are shifted 4 entries down (to 0-19),
+		// which makes room in entries 20-23 for the next wave. The stars of the oldest wave, in entries 0-3, are overwritten and disappear.
 		for (const SmallStarsWave& wave : g_small_stars_waves)
 		{
-			// introduce new wave of 4 small stars OAM entries
+			// Step: introduce new wave of 4 small stars OAM entries, right below the logo (OAM y 0x68, screen line 88).
+			// Also start moving 6 more entries, the ones of this wave plus 2 more, at most 24
 			program.add_instant([this, &hw, &wave]()
 				{
 					if (wave.is_empty)
@@ -195,15 +225,18 @@ namespace pokemon
 					}
 				});
 
-			// MoveDownSmallStars
+			// MoveDownSmallStars: 8 times, every 3 frames
 			for (s32 i = 0; i < 8; ++i)
 			{
+				// Step: move the falling stars down 1 pixel, and make the lower star of every star sprite blink by toggling 2 shades of rOBP1
 				program.add_instant([this]() { move_down_small_stars(); });
+				// Step: wait 3 frames, or skip ahead if the user presses Start or A
 				add_check_for_user_interruption(program, joypad, 3, g_shooting_star_interrupted_label);
 			}
 
-			// shift the existing OAM entries down to make room for the next wave
-			// the original copies $50 bytes, which is 20 entries, 4 entries further down
+			// Step: shift the existing OAM entries down to make room for the next wave.
+			// the original copies $50 bytes, which is 20 entries, 4 entries further down.
+			// Entries 20-23 keep what they had, until the next wave overwrites them
 			program.add_instant([&hw]()
 				{
 					hw.copy_oam_entries(0, 4, 20);
@@ -211,18 +244,24 @@ namespace pokemon
 		}
 
 		// PlayShootingStar: skip the delay if the user interrupted the animation
+		// Step: show the logo and the stars for another 40 frames
 		program.add_delay_frames(40);
 		program.add_label(g_shooting_star_interrupted_label);
 
+		// Step: clear the screen for the fight scene, leaving only the black bars
 		program.add_instant([&hw]()
 			{
-				// IntroClearMiddleOfScreen: clear the area between the black bars
+				// IntroClearMiddleOfScreen: clear the area between the black bars, rows 4-13, to tile 0.
+				// The black bars are in the tile map as well, so copying the whole tile map leaves them as they are
 				for (s32 i = 0; i < constants::g_screen_width_in_tiles * 10; ++i)
 				{
 					hw.screen_tile_id(0, 4)[i] = 0;
 				}
+				hw.transfer_bg_map();
+				// The logo and all stars, whatever is still left of them
 				hw.clear_sprites();
 			});
+		// The Delay3 the original does after clearing the middle of the screen, kept so the timing matches
 		add_delay3(program);
 	}
 

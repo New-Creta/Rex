@@ -73,10 +73,9 @@ namespace pokemon
 	void GameSession::init_hardware()
 	{
 		// Init, home/init.asm
-		m_hw.hSCX = 0;
-		m_hw.hSCY = 0;
-		// move the window off-screen
-		m_hw.hWY = 144;
+		m_hw.set_bg_scroll_x(0);
+		m_hw.set_bg_scroll_y(0);
+		m_hw.hide_window();
 		m_hw.registers().rWY = 144;
 		m_hw.registers().rWX = 7;
 
@@ -84,7 +83,7 @@ namespace pokemon
 		m_hw.clear_bg_map(vram::vBGMap1);
 
 		m_hw.registers().rLCDC = g_lcdc_default;
-		m_hw.hAutoBGTransferDest = vram::vBGMap1;
+		m_hw.set_bg_map_transfer_dest(vram::vBGMap1);
 
 		// predef LoadSGB
 		m_sgb.load();

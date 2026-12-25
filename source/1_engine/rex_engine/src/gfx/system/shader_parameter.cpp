@@ -39,11 +39,11 @@ namespace rex
 		}
 		void ViewShaderParam::update_view(s32 offset, const ConstantBuffer* cb)
 		{
-			update_view(offset, cb->gpu_address());
+			update_address(offset, cb->gpu_address());
 		}
 		void ViewShaderParam::update_view(s32 offset, const UnorderedAccessBuffer* uab)
 		{
-			update_view(offset, uab->gpu_address());
+			update_address(offset, uab->gpu_address());
 		}
 		void ViewShaderParam::update_view(s32, const Texture2D*)
 		{
@@ -55,7 +55,7 @@ namespace rex
 		}
 		void ViewShaderParam::update_view(s32 offset, const StructuredBuffer* sb)
 		{
-			update_view(offset, sb->gpu_address());
+			update_address(offset, sb->gpu_address());
 		}
 		void ViewShaderParam::update_view(s32, const ResourceView*)
 		{
@@ -70,7 +70,7 @@ namespace rex
 			default: REX_ASSERT("Invalid shader resource type request to bind");
 			}
 		}
-		void ViewShaderParam::update_view(s32 offset, u64 gpuAddress)
+		void ViewShaderParam::update_address(s32 offset, u64 gpuAddress)
 		{
 			REX_UNUSED_PARAM(offset);
 
@@ -109,6 +109,10 @@ namespace rex
 		void ViewTableShaderParam::update_view(s32 offset, const ResourceView* view)
 		{
 			m_views[offset] = view;
+		}
+		void ViewTableShaderParam::update_address(s32, u64)
+		{
+			REX_ASSERT("A view table holds views, it can't be pointed at a gpu address. Create a view of the resource instead");
 		}
 
 		void ViewTableShaderParam::bind_to(RenderContext* ctx) const

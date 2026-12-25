@@ -50,7 +50,7 @@ namespace pokemon
 			});
 	}
 
-	// Delay3: the bg map is updated in thirds, wait 3 frames to let it fully update
+	// Delay3: in the original game the bg map is updated in thirds, so it waits 3 frames to let it fully update.
 	inline void add_delay3(FrameProgram& program)
 	{
 		program.add_delay_frames(3);

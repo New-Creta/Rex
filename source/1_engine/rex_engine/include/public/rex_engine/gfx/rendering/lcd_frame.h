@@ -293,7 +293,7 @@ namespace rex
 			void clear();
 
 			// The first run of changed tiles, starting the search at a tile. The count is 0 if no tile changed from there on
-			LcdChangedRange next_changed_tiles(s32 fromTileIdx) const;
+			LcdChangedRange next_changed_tiles(s32 fromTileIdx = 0) const;
 			// The first run of changed OAM entries, starting the search at an entry. The count is 0 if no entry changed from there on
 			LcdChangedRange next_changed_oam_entries(s32 fromEntryIdx) const;
 			// The columns of a row of a tile map that changed, from the first changed column to the last. The count is 0 if nothing in the row changed

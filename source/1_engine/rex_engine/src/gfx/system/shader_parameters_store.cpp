@@ -3,6 +3,8 @@
 #include "rex_engine/gfx/resources/constant_buffer.h"
 #include "rex_engine/gfx/resources/texture_2d.h"
 #include "rex_engine/gfx/resources/sampler_2d.h"
+#include "rex_engine/gfx/resources/gpu_buffer.h"
+#include "rex_engine/gfx/core/gpu_alignment.h"
 
 namespace rex
 {
@@ -57,6 +59,17 @@ namespace rex
 			REX_ASSERT_X(m_param_to_location_lookup->contains(name), "No parameter of name \"{}\" found", name);
 			ShaderParameterLocation loc = m_param_to_location_lookup->at(name);
 			m_shader_parameters[loc.idx]->update_view(loc.view_offset, view);
+		}
+		void ShaderParametersStore::set(rsl::string_view name, const GpuBuffer* buffer, s32 bufferOffset)
+		{
+			REX_ASSERT_X(m_param_to_location_lookup->contains(name), "No parameter of name \"{}\" found", name);
+			REX_ASSERT_X(buffer != nullptr, "No gpu buffer provided for parameter \"{}\"", name);
+			REX_ASSERT_X(bufferOffset >= 0 && bufferOffset < buffer->size().size_in_bytes(), "Offset {} is outside of the buffer", bufferOffset);
+			REX_ASSERT_X(bufferOffset % g_constant_buffer_alignment == 0, "A constant buffer has to start at a multiple of {} bytes, offset: {}", g_constant_buffer_alignment, bufferOffset);
+			ShaderParameterLocation loc = m_param_to_location_lookup->at(name);
+			// Only constant buffers are bound by address, everything else in a gpu buffer is bound through a view
+			REX_ASSERT_X(m_shader_parameters[loc.idx]->type() == ShaderParameterType::ConstantBuffer, "Parameter \"{}\" is not a constant buffer. To bind another part of a gpu buffer, create a view of it (eg. gal::create_byte_address_view)", name);
+			m_shader_parameters[loc.idx]->update_address(loc.view_offset, buffer->gpu_address() + static_cast<u64>(bufferOffset));
 		}
 
 		ShaderParameterLocation ShaderParametersStore::location(rsl::string_view name) const

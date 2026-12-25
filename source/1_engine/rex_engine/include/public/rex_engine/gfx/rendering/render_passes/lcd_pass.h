@@ -4,8 +4,8 @@
 #include "rex_engine/gfx/rendering/lcd_frame.h"
 #include "rex_engine/gfx/rendering/quad.h"
 
-#include "rex_engine/gfx/resources/constant_buffer.h"
-#include "rex_engine/gfx/resources/unordered_access_buffer.h"
+#include "rex_engine/gfx/resources/gpu_buffer.h"
+#include "rex_engine/gfx/system/resource_view.h"
 
 #include "rex_std/array.h"
 #include "rex_std/memory.h"
@@ -25,6 +25,10 @@ namespace rex
 		// only what changed gets uploaded again. The pixel shader decodes them the same way the LCD would.
 		// The registers are set right before every draw. A frame is drawn with 1 draw per range of scanlines,
 		// each draw limited to its scanlines with a scissor rect.
+		//
+		// Everything the pass keeps on the GPU lives in a single buffer, as every buffer takes up at least 64KB of GPU memory
+		// and all of it together fits in one. The constant buffers are bound by their address inside it,
+		// video memory, OAM and the attribute map through a byte address view each.
 		class LcdPass : public RenderPass
 		{
 		public:
@@ -52,18 +56,18 @@ namespace rex
 			// A single quad covering the entire render target
 			rsl::unique_ptr<Quad> m_quad;
 
-			// The GPU's copy of video memory, OAM and the attribute map
-			rsl::unique_ptr<UnorderedAccessBuffer> m_vram_gpu;
-			rsl::unique_ptr<UnorderedAccessBuffer> m_oam_gpu;
-			rsl::unique_ptr<UnorderedAccessBuffer> m_sgb_attributes_gpu;
+			// All of the pass's data on the GPU: the registers, the metadata, video memory, OAM and the attribute map. See the layout in lcd_pass.cpp
+			rsl::unique_ptr<GpuBuffer> m_gpu_memory;
+			// Views that let the shader read video memory, OAM and the attribute map out of the GPU memory
+			rsl::unique_ptr<ResourceView> m_vram_view;
+			rsl::unique_ptr<ResourceView> m_oam_view;
+			rsl::unique_ptr<ResourceView> m_sgb_attributes_view;
 
-			// Render target size and whether the frame is coloured by a Super Game Boy
-			rsl::unique_ptr<ConstantBuffer> m_metadata_cb;
+			// Whether the metadata on the GPU says the frame is coloured by a Super Game Boy
 			bool m_uploaded_sgb_enabled;
 
-			// 1 slot of registers per range of scanlines, the slot of a range is bound right before it's drawn
-			rsl::unique_ptr<ConstantBuffer> m_registers_cb;
-			// The registers held by each slot on the GPU, so registers that didn't change don't get uploaded again
+			// The registers held by each slot of registers on the GPU, so registers that didn't change don't get uploaded again.
+			// There's 1 slot per range of scanlines, the slot of a range is bound right before it's drawn
 			rsl::array<LcdRegisters, lcd::g_screen_height_px> m_uploaded_registers;
 			rsl::array<bool, lcd::g_screen_height_px> m_is_registers_slot_uploaded;
 

@@ -70,6 +70,10 @@ namespace rex
 			void set(rsl::string_view name, const Sampler2D* sampler);
 			void set(rsl::string_view name, const StructuredBuffer* sb);
 			void set(rsl::string_view name, const ResourceView* view);
+			// Point a constant buffer parameter at data that lives at an offset in bytes inside a gpu buffer.
+			// The parameter has to be a constant buffer, other parameters need a view (eg. gal::create_byte_address_view)
+			// The offset has to be a multiple of g_constant_buffer_alignment (see gfx/core/gpu_alignment.h)
+			void set(rsl::string_view name, const GpuBuffer* buffer, s32 bufferOffset);
 
 			// Return the slot of a renderpass parameter
 			s32 slot(rsl::string_view name) const;
