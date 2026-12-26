@@ -136,6 +136,12 @@ namespace rex
 			const s32 num_ranges = frame.num_line_ranges();
 			for (s32 i = 0; i < num_ranges; ++i)
 			{
+				// While the LCD is off it doesn't draw anything, so its scanlines keep the colour the render target was cleared to
+				if (!frame.line_range(i).registers.lcdc.lcd_enable)
+				{
+					continue;
+				}
+
 				const s32 first_line = frame.line_range(i).first_line;
 				const s32 end_line = i + 1 < num_ranges
 					? frame.line_range(i + 1).first_line

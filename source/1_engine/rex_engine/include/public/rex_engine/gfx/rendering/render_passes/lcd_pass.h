@@ -34,7 +34,8 @@ namespace rex
 		public:
 			LcdPass(const LcdPassCreationInfo& creationInfo);
 
-			// Upload what changed in the frame, clear the changes and draw the frame
+			// Upload what changed in the frame, clear the changes and draw the frame.
+			// Nothing is drawn while the LCD is off, so the render target has to be cleared before calling this
 			void render(RenderContext* renderCtx, LcdFrame& frame);
 
 		private:
