@@ -26,7 +26,7 @@ namespace rex
 		class Quad
 		{
 		public:
-		// The vertices of a quad, for each vertex format
+			// The vertices of a quad, for each vertex format
 			using VertexPos = VertexPos2D;
 			using VertexPosUv = VertexPos2DTex;
 

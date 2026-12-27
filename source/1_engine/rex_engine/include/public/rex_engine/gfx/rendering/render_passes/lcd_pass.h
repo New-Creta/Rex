@@ -55,7 +55,7 @@ namespace rex
 
 		private:
 			// A single quad covering the entire render target
-			rsl::unique_ptr<Quad> m_quad;
+			rsl::unique_ptr<Quad> m_screen_quad;
 
 			// All of the pass's data on the GPU: the registers, the metadata, video memory, OAM and the attribute map. See the layout in lcd_pass.cpp
 			rsl::unique_ptr<GpuBuffer> m_gpu_memory;

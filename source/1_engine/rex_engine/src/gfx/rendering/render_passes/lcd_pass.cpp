@@ -25,6 +25,11 @@ namespace rex
 			{
 				glm::vec2 inv_render_target_size;
 				u32 sgb_enabled;
+
+				// The shader never reads this. HLSL packs constant buffers in registers of 16 bytes (4 floats)
+				// and the members above only fill 12 of them, so this fills up the rest of the register.
+				// It's not strictly required, as the metadata has 256 bytes of GPU memory to itself,
+				// but it makes the unused bytes visible: a new 4 byte member can take the place of the padding
 				u32 padding;
 			};
 
@@ -104,7 +109,7 @@ namespace rex
 			REX_ASSERT_X(m_render_target != nullptr, "No render target provided for render pass");
 
 			auto render_ctx = gal::instance()->new_render_ctx(nullptr, "Initialize LCD Pass");
-			m_quad = rsl::make_unique<Quad>(render_ctx.get(), g_quad_vertex_format);
+			m_screen_quad = rsl::make_unique<Quad>(render_ctx.get(), g_quad_vertex_format);
 			init_gpu_memory(render_ctx.get());
 		}
 
@@ -130,7 +135,7 @@ namespace rex
 			renderCtx->transition_buffer(m_gpu_memory.get(), ResourceState::VertexAndConstantBuffer | ResourceState::PixelShaderResource);
 
 			bind_to(renderCtx);
-			m_quad->bind_to(renderCtx);
+			m_screen_quad->bind_to(renderCtx);
 
 			// Like the LCD, draw the screen top to bottom, setting the registers before every range of scanlines
 			const s32 num_ranges = frame.num_line_ranges();
@@ -161,7 +166,7 @@ namespace rex
 			RenderPassDesc desc{};
 			desc.name = "LCD Pass";
 
-			desc.pso_desc.output_merger.raster_state = gal::instance()->common_raster_state(CommonRasterState::DefaultDepth);
+			desc.pso_desc.output_merger.raster_state = gal::instance()->common_raster_state(CommonRasterState::DefaultNoDepth);
 			desc.framebuffer_desc.emplace_back(creationInfo.render_target);
 
 			rex::scratch_string engine_shaders = rex::path::join(rex::engine::instance()->engine_root(), "shaders");
@@ -280,7 +285,7 @@ namespace rex
 			const u64 registers_address = m_gpu_memory->gpu_address() + g_registers_offset + static_cast<u64>(registersSlot) * g_registers_slot_size;
 			renderCtx->bind_constant_buffer(slot("LcdRegisters"), registers_address);
 
-			m_quad->draw(renderCtx);
+			m_screen_quad->draw(renderCtx);
 		}
 	}
 }

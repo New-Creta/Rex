@@ -72,9 +72,8 @@ namespace rex
 
 			desc.name = "Upscale Pass";
 
-			desc.pso_desc.output_merger.raster_state = rex::gfx::gal::instance()->common_raster_state(rex::gfx::CommonRasterState::DefaultDepth);
+			desc.pso_desc.output_merger.raster_state = rex::gfx::gal::instance()->common_raster_state(rex::gfx::CommonRasterState::DefaultNoDepth);
 
-			// We're rendering directly to the back buffer
 			desc.framebuffer_desc.emplace_back(creationInfo.dst_render_target);
 
 			// Assign the shaders used for the tile renderer
@@ -125,8 +124,8 @@ namespace rex
 			else
 			{
 				const f32 scale = rsl::min(static_cast<f32>(dstWidth) / src_width, static_cast<f32>(dstHeight) / src_height);
-				dst_rect_width = rsl::max(1, static_cast<s32>(src_width * scale));
-				dst_rect_height = rsl::max(1, static_cast<s32>(src_height * scale));
+				dst_rect_width = rsl::clamp_min(1, static_cast<s32>(src_width * scale));
+				dst_rect_height = rsl::clamp_min(1, static_cast<s32>(src_height * scale));
 			}
 
 			// Center the source on the destination, the top left is kept on a whole pixel so pixels don't get split
