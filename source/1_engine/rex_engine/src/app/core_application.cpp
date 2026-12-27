@@ -15,6 +15,7 @@
 #include "rex_engine/system/process.h"
 #include "rex_engine/event_system/event_system.h"
 #include "rex_engine/input/active_input_mappings.h"
+#include "rex_engine/string/stringpool.h"
 #include "rex_std/bonus/utility.h"
 
 #include "rex_engine/diagnostics/log.h"
@@ -367,6 +368,10 @@ namespace rex
     REX_DEBUG(LogCoreApp, "Initializing engine globals");
     init_engine_globals(boot_settings);
 
+    // String ids created at runtime are stored in the string pool, so initialize it before any system that creates them
+    REX_DEBUG(LogCoreApp, "Initializing string pool");
+    string_pool::init(globals::make_unique<StringPool>());
+
     REX_DEBUG(LogCoreApp, "Initializing commandline arguments");
     init_cmdline();
 
@@ -431,6 +436,7 @@ namespace rex
     vfs::shutdown();
     thread_pool::shutdown();
     cmdline::shutdown();
+    string_pool::shutdown();
     engine::shutdown();
 
     // disable global destruction so we get an assert if one was missed

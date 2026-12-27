@@ -5,6 +5,7 @@
 
 #include "rex_engine/input/input_action.h"
 #include "rex_engine/input/key_state.h"
+#include "rex_engine/string/debug_string_id.h"
 
 #include "rex_std/array.h"
 #include "rex_std/functional.h"
@@ -30,7 +31,7 @@ namespace rex
 		rsl::optional<InputAction> gamepad_input;
 
 		// Returns if the input triggers this action
-		bool contains(const InputAction& input) const;
+		bool is_triggered_by(const InputAction& input) const;
 	};
 
 	// A handle to a callback bound to an input mapping
@@ -101,13 +102,18 @@ namespace rex
 
 		// Called by the binding handle
 		void unbind(s32 bindingId);
-		// Remove the bindings that got unbound while input was handled
-		// and add the ones that got bound while input was handled
+		// Callbacks are allowed to bind and unbind actions, including unbinding themselves.
+		// When they do, handle_input is still looping over the bindings,
+		// so adding to or erasing from the bindings at that point would break the loop.
+		// Instead, those changes are recorded while input is handled:
+		// - new bindings are stored in the pending bindings
+		// - unbound bindings stay in the list, but with an invalid id
+		// handle_input calls this function after its loop, to actually add and remove them
 		void apply_pending_changes();
 
 	private:
 		// The index of each action name, used to index into the action inputs
-		rsl::unordered_map<rsl::string, s32> m_name_to_idx;
+		rsl::unordered_map<DebugStringID, s32> m_name_to_idx;
 		// The inputs of each action
 		rsl::vector<ActionInputs> m_action_inputs;
 		// All bound callbacks, in the order they're bound
@@ -115,6 +121,7 @@ namespace rex
 		// Callbacks bound while input was handled. They get added after the input is handled
 		rsl::vector<Binding> m_pending_bindings;
 		s32 m_next_binding_id;
+		// This is true when input is being handle (through handle_input). It's false otherwise
 		bool m_is_dispatching;
 	};
 }

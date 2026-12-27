@@ -150,7 +150,7 @@ namespace rex
 			}
 
 			ActionInputs& inputs = mappings[rsl::string(name.value())];
-			if (inputs.contains(action.value()))
+			if (inputs.is_triggered_by(action.value()))
 			{
 				REX_WARN(LogAssetLoader, "Input mapping entry {} in '{}' maps the same input to '{}' twice, it's ignored", this_entry_idx, assetPath, name.value());
 				continue;

@@ -12,13 +12,19 @@ namespace rex
 
 	namespace
 	{
-		// Binding ids start at 1, so a handle with id 0 isn't bound to anything
-		constexpr s32 g_invalid_binding_id = 0;
+		// Binding ids start at 0, a handle with this id isn't bound to anything
+		constexpr s32 g_invalid_binding_id = -1;
 	}
 
 	//-------------------------------------------------------------------------
-	bool ActionInputs::contains(const InputAction& input) const
+	bool ActionInputs::is_triggered_by(const InputAction& input) const
 	{
+		// Gamepad input can never match a pc input and vice versa, so only check the ones of the same device
+		if (input.device == InputDeviceType::Gamepad)
+		{
+			return gamepad_input.has_value() && gamepad_input.value() == input;
+		}
+
 		for (const rsl::optional<InputAction>& pc_input : pc_inputs)
 		{
 			if (pc_input.has_value() && pc_input.value() == input)
@@ -27,7 +33,7 @@ namespace rex
 			}
 		}
 
-		return gamepad_input.has_value() && gamepad_input.value() == input;
+		return false;
 	}
 
 	//-------------------------------------------------------------------------
@@ -81,12 +87,19 @@ namespace rex
 		, m_action_inputs()
 		, m_bindings()
 		, m_pending_bindings()
-		, m_next_binding_id(g_invalid_binding_id + 1)
+		, m_next_binding_id(0)
 		, m_is_dispatching(false)
 	{
 		for (const auto& [name, inputs] : mappings)
 		{
-			m_name_to_idx.emplace(name, static_cast<s32>(m_action_inputs.size()));
+			auto res = m_name_to_idx.emplace(DebugStringID::create(name), static_cast<s32>(m_action_inputs.size()));
+			if (!res.emplace_successful)
+			{
+				// The names are unique, so this can only happen if 2 of them have the same hash
+				REX_ERROR(LogInputMapping, "Action '{}' has the same hash as another action of its input mapping, it's ignored. Rename one of them", name);
+				continue;
+			}
+
 			m_action_inputs.push_back(inputs);
 		}
 	}
@@ -95,11 +108,16 @@ namespace rex
 	{
 		m_is_dispatching = true;
 
-		// Bindings unbound while handling input have their id set to invalid
-		// and get removed afterwards, so the bindings don't move around while their callbacks are called
 		for (const Binding& binding : m_bindings)
 		{
-			if (binding.id != g_invalid_binding_id && m_action_inputs[binding.action_idx].contains(keyState.action))
+			// Bindings unbound while handling input have their id set to invalid
+			// and get removed afterwards, so the bindings don't move around while their callbacks are called
+			if (binding.id == g_invalid_binding_id)
+			{
+				continue;
+			}
+
+			if (m_action_inputs[binding.action_idx].is_triggered_by(keyState.action))
 			{
 				binding.callback(keyState);
 			}
@@ -111,7 +129,7 @@ namespace rex
 
 	InputBindingHandle InputMapping::bind_action(rsl::string_view name, input_action_callback&& callback)
 	{
-		auto it = m_name_to_idx.find(name);
+		auto it = m_name_to_idx.find(DebugStringID::create(name));
 		if (it == m_name_to_idx.cend())
 		{
 			REX_ERROR(LogInputMapping, "'{}' is not a known mapping for '{}'", name, asset_db::instance()->asset_path(this));
@@ -154,6 +172,10 @@ namespace rex
 
 		if (m_is_dispatching)
 		{
+			// We got here from a callback, which means handle_input is still looping over the bindings.
+			// Erasing would move all bindings after this one, making the loop skip a binding and run past the end.
+			// It'd also destroy the callback, which could be the one that's currently running if it unbinds itself.
+			// Resetting the id makes sure it's not called anymore, apply_pending_changes erases it after the loop
 			it->id = g_invalid_binding_id;
 		}
 		else

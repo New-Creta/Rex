@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rex_engine/engine/types.h"
+#include "rex_engine/string/string_hash.h"
 #include "rex_std/bonus/functional.h"
 #include "rex_std/bonus/types.h"
 #include "rex_std/format.h"
@@ -22,8 +23,11 @@ namespace rex
    *
    * Hash collisions can only be prevented through the utilization of runtime generated StringIDs,
    *   which is achieved by employing the "rex::store_sid" function.
+   *
+   * The hash and everything that only needs the hash (eg. comparisons) lives in the base class.
+   * This class adds the string.
    */
-  class StringID
+  class StringID : public StringHash
   {
   public:
     //-------------------------------------------------------------------------
@@ -46,7 +50,7 @@ namespace rex
      * Create an None StringID.
      */
     constexpr StringID()
-      : m_comparison_hash(s_none_state_hash_val)
+      : StringHash()
       , m_string("Invalid StringID")
     {
     }
@@ -59,64 +63,9 @@ namespace rex
      * which will create a string id and intern it in the string pool
      */
     constexpr StringID(rsl::hash_result entryID, rsl::string_view str)
-      : m_comparison_hash(entryID)
+      : StringHash(entryID)
       , m_string(str)
     {
-    }
-
-    //-------------------------------------------------------------------------
-    /**
-     * Retrieve the hashed value as u32
-     */
-    constexpr operator u32() const // NOLINT(google-explicit-constructor)
-    {
-      return static_cast<u32>(m_comparison_hash);
-    }
-    //-------------------------------------------------------------------------
-    /**
-     * Is the hash value valid
-     */
-    constexpr explicit operator bool() const
-    {
-      return is_valid();
-    }
-
-    //-------------------------------------------------------------------------
-    constexpr bool operator<(const StringID& rhs) const
-    {
-      return m_comparison_hash < rhs.m_comparison_hash;
-    }
-    //-------------------------------------------------------------------------
-    constexpr bool operator>(const StringID& rhs) const
-    {
-      return rhs.m_comparison_hash < m_comparison_hash;
-    }
-
-    //-------------------------------------------------------------------------
-    constexpr bool operator==(const StringID& other) const
-    {
-      return m_comparison_hash == other.m_comparison_hash;
-    }
-    //-------------------------------------------------------------------------
-    constexpr bool operator!=(const StringID& other) const
-    {
-      return !(*this == other);
-    }
-
-    //-------------------------------------------------------------------------
-    /** True for StringID() and StringID("Invalid StringID") */
-    constexpr bool is_valid() const
-    {
-      return m_comparison_hash != s_none_state_hash_val;
-    }
-
-    //-------------------------------------------------------------------------
-    /**
-     * Retrieve the hashed value
-     */
-    constexpr u32 value() const
-    {
-      return static_cast<u32>(m_comparison_hash);
     }
 
     //-------------------------------------------------------------------------
@@ -134,12 +83,6 @@ namespace rex
     }
 
   private:
-    /** Hash for invalid StringID into string pool */
-    static constexpr u32 s_none_state_hash_val = 0;
-
-    /** Hash into the StringID hash table */
-    rsl::hash_result m_comparison_hash;
-
     // view to the underlying string that the string id represents
     rsl::string_view m_string;
   };

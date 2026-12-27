@@ -14,6 +14,7 @@ namespace rex
 	{
 		Keyboard,
 		Mouse,
+		Gamepad, // Not supported yet, nothing sends gamepad input for now
 	};
 	// Specifies when an action gets triggered
 	// The first frame an input is pressed both Pressed and Down are triggered, in that order
