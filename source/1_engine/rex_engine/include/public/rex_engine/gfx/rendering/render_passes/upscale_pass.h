@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rex_engine/gfx/rendering/render_pass.h"
+#include "rex_engine/gfx/rendering/quad.h"
 
 #include "rex_engine/gfx/resources/constant_buffer.h"
 
@@ -32,21 +33,14 @@ namespace rex
 
 			void init(const UpscalePassCreationInfo& creationInfo);
 
-			void init_vb(RenderContext* renderCtx);
-			void init_ib(RenderContext* renderCtx);
 			void init_shader_params(const UpscalePassCreationInfo& creationInfo);
 
 			// Calculate where on the destination the source gets drawn and upload it to the gpu
 			void update_dst_rect(RenderContext* renderCtx, s32 dstWidth, s32 dstHeight);
 
 		private:
-
-			// The vertex buffer for a single tile
-			// As we use instanced rendering, we only store 4 vertices
-			rsl::unique_ptr<rex::gfx::VertexBuffer> m_tiles_vb_gpu;
-			// The index buffer for a single tile
-			// It's just 6 indices, allowing us to make a single quad
-			rsl::unique_ptr<rex::gfx::IndexBuffer> m_tiles_ib_gpu;
+			// Covers the entire destination
+			rsl::unique_ptr<Quad> m_quad;
 
 			// Holds the rect on the destination the source is drawn to
 			rsl::unique_ptr<rex::gfx::ConstantBuffer> m_metadata_cb;

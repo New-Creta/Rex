@@ -5,7 +5,6 @@
 
 #include "rex_engine/gfx/core/viewport.h"
 #include "rex_engine/gfx/core/scissor_rect.h"
-#include "rex_engine/gfx/core/vertex.h"
 
 #include "rex_engine/filesystem/path.h"
 
@@ -15,7 +14,11 @@ namespace rex
 {
 	namespace gfx
 	{
-		using UpscalePassVertex = VertexPos2D;
+		namespace
+		{
+			// The vertex format of the quad, the input layout and upscale_pass.hlsl's vertex shader input must match it
+			constexpr QuadVertexFormat g_upscale_quad_vertex_format = QuadVertexFormat::Position;
+		}
 
 		// Every constant buffer takes up 256 bytes anyway
 		// so we store precalculated values as well, letting the shader multiply instead of divide
@@ -59,9 +62,8 @@ namespace rex
 
 			renderCtx->transition_buffer(m_src_render_target_texture, ResourceState::PixelShaderResource);
 
-			renderCtx->set_vertex_buffer(m_tiles_vb_gpu.get(), 0);
-			renderCtx->set_index_buffer(m_tiles_ib_gpu.get());
-			renderCtx->draw_indexed(m_tiles_ib_gpu->count(), 0, 0, 0);
+			m_quad->bind_to(renderCtx);
+			m_quad->draw(renderCtx);
 		}
 
 		RenderPassDesc UpscalePass::create_desc(const UpscalePassCreationInfo& creationInfo) const
@@ -80,7 +82,7 @@ namespace rex
 			desc.pso_desc.shader_pipeline.vs = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "upscale_pass.hlsl"), rex::gfx::ShaderType::Vertex);
 			desc.pso_desc.shader_pipeline.ps = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "upscale_pass.hlsl"), rex::gfx::ShaderType::Pixel);
 
-			desc.pso_desc.input_layout = UpscalePassVertex::layout();
+			desc.pso_desc.input_layout = Quad::input_layout(g_upscale_quad_vertex_format);
 
 			return desc;
 		}
@@ -89,51 +91,10 @@ namespace rex
 		{
 			auto render_ctx = rex::gfx::gal::instance()->new_render_ctx();
 
-			init_vb(render_ctx.get());
-			init_ib(render_ctx.get());
+			m_quad = rsl::make_unique<Quad>(render_ctx.get(), g_upscale_quad_vertex_format);
 			init_shader_params(creationInfo);
 		}
 
-		void UpscalePass::init_vb(RenderContext* renderCtx)
-		{
-			// Init the vertex buffer
-			const s32 num_vertices_per_tile = 4;
-
-			rsl::array<UpscalePassVertex, num_vertices_per_tile> tile_vertices{};
-
-			tile_vertices[0] = UpscalePassVertex(glm::vec2(-1,  1));
-			tile_vertices[1] = UpscalePassVertex(glm::vec2( 1,  1));
-			tile_vertices[2] = UpscalePassVertex(glm::vec2(-1, -1));
-			tile_vertices[3] = UpscalePassVertex(glm::vec2( 1, -1));
-
-			if (!m_tiles_vb_gpu)
-			{
-				m_tiles_vb_gpu = rex::gfx::gal::instance()->create_vertex_buffer(num_vertices_per_tile, sizeof(UpscalePassVertex));
-			}
-
-			renderCtx->update_buffer(m_tiles_vb_gpu.get(), tile_vertices.data(), tile_vertices.size() * sizeof(UpscalePassVertex));
-			renderCtx->transition_buffer(m_tiles_vb_gpu.get(), rex::gfx::ResourceState::VertexAndConstantBuffer);
-		}
-		void UpscalePass::init_ib(RenderContext * renderCtx)
-		{
-			const s32 num_indices_per_tile = 6;
-			rsl::array<u16, 6> tile_ib{};
-
-			tile_ib[0] = 0;
-			tile_ib[1] = 1;
-			tile_ib[2] = 2;
-
-			tile_ib[3] = 1;
-			tile_ib[4] = 3;
-			tile_ib[5] = 2;
-
-			m_tiles_ib_gpu = rex::gfx::gal::instance()->create_index_buffer(num_indices_per_tile, rex::gfx::IndexBufferFormat::Uint16);
-
-			// create the constant buffer
-			// -----------------------------------------
-			renderCtx->update_buffer(m_tiles_ib_gpu.get(), tile_ib.data(), tile_ib.size() * sizeof(tile_ib[0]));
-			renderCtx->transition_buffer(m_tiles_ib_gpu.get(), rex::gfx::ResourceState::IndexBuffer);
-		}
 		void UpscalePass::init_shader_params(const UpscalePassCreationInfo& creationInfo)
 		{
 			m_src_shader_resource_view = gal::instance()->create_srv(creationInfo.src_render_target);
