@@ -47,9 +47,9 @@ namespace rex
 			void set_palettes(const ScreenPalettes& palettes);
 
 			// Render a Game Boy frame directly from video memory, instead of the tilemap and sprite passes.
-			// Only what changed in the frame gets uploaded, the renderer clears the frame's changes once they're uploaded.
+			// The renderer reads the frame every time it renders, so changes to it show up without calling this again.
 			// The frame must stay alive until it's replaced or set to null
-			void set_lcd_frame(LcdFrame* frame);
+			void set_lcd_frame(const LcdFrame* frame);
 
 		private:
 			void render_tilemap(RenderContext* renderCtx);
@@ -73,7 +73,7 @@ namespace rex
 			SceneRenderParams m_params;
 
 			// When set, the frame is drawn by the lcd pass
-			LcdFrame* m_lcd_frame;
+			const LcdFrame* m_lcd_frame;
 		};
 
 		namespace scene_renderer

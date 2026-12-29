@@ -7,7 +7,6 @@
 #include "rex_engine/gfx/resources/gpu_buffer.h"
 #include "rex_engine/gfx/system/resource_view.h"
 
-#include "rex_std/array.h"
 #include "rex_std/memory.h"
 
 namespace rex
@@ -21,10 +20,23 @@ namespace rex
 		};
 
 		// Draws a full Game Boy frame (background, window and sprites) from an LcdFrame.
-		// Video memory, OAM and the Super Game Boy's attribute map live on the GPU and keep their contents between frames,
-		// only what changed gets uploaded again. The pixel shader decodes them the same way the LCD would.
+		// The pixel shader decodes video memory, OAM and the Super Game Boy's attribute map the same way the LCD would.
 		// The registers are set right before every draw. A frame is drawn with 1 draw per range of scanlines,
 		// each draw limited to its scanlines with a scissor rect.
+		//
+		// Everything is uploaded every frame, even if nothing changed. This is on purpose:
+		// - The amount of data is fixed by the Game Boy's hardware, it doesn't grow with the game. A bigger map or more characters
+		//   still have to fit in the same 8KB of video memory and 40 sprites. It's 8712 bytes of memory (see LcdMemory),
+		//   plus 16 bytes of metadata and 32 bytes of registers for every range of scanlines.
+		// - That's about 0.5MB per second at 60 fps, while the PCIe bus to the GPU can move several thousands of MB per second.
+		// - Uploading only what changed isn't free either. Every write has to compare and mark what it changed,
+		//   and every changed part needs a copy command of its own instead of 1 copy for everything.
+		// - Nobody has to track changes, so the game can write to the frame however it likes and the GPU can't end up with outdated data.
+		//
+		// This only holds because the data is small and has a fixed size. Don't copy this approach for data that grows with the game,
+		// like the meshes, textures and transforms of a 3D scene.
+		// If profiling ever shows this is a problem, keep a copy of the last uploaded LcdMemory in this pass
+		// and skip the upload if it's equal. That doesn't affect the code writing to the frame.
 		//
 		// Everything the pass keeps on the GPU lives in a single buffer, as every buffer takes up at least 64KB of GPU memory
 		// and all of it together fits in one. The constant buffers are bound by their address inside it,
@@ -34,20 +46,20 @@ namespace rex
 		public:
 			LcdPass(const LcdPassCreationInfo& creationInfo);
 
-			// Upload what changed in the frame, clear the changes and draw the frame.
+			// Upload the frame and draw it.
 			// Nothing is drawn while the LCD is off, so the render target has to be cleared before calling this
-			void render(RenderContext* renderCtx, LcdFrame& frame);
+			void render(RenderContext* renderCtx, const LcdFrame& frame);
 
 		private:
 			RenderPassDesc create_desc(const LcdPassCreationInfo& creationInfo) const;
 
 			void init_gpu_memory();
 
-			// Upload the tiles, tile ids, OAM entries and attribute map that changed
+			// Upload video memory, OAM and the attribute map
 			void upload_memory(RenderContext* renderCtx, const LcdFrame& frame);
-			// Upload the registers of every range of scanlines whose registers differ from what's on the GPU
+			// Upload the registers of every range of scanlines
 			void upload_registers(RenderContext* renderCtx, const LcdFrame& frame);
-			// Upload the data that's the same for the whole frame, if it changed
+			// Upload the data that's the same for the whole frame
 			void upload_metadata(RenderContext* renderCtx, const LcdFrame& frame);
 
 			// Draw a range of scanlines using the registers in a slot of the registers buffer
@@ -64,17 +76,6 @@ namespace rex
 			rsl::unique_ptr<ResourceView> m_tile_ids_view;
 			rsl::unique_ptr<ResourceView> m_oam_view;
 			rsl::unique_ptr<ResourceView> m_sgb_attributes_view;
-
-			// Whether the metadata on the GPU says the frame is coloured by a Super Game Boy
-			bool m_uploaded_sgb_enabled;
-
-			// The registers held by each slot of registers on the GPU, so registers that didn't change don't get uploaded again.
-			// There's 1 slot per range of scanlines, the slot of a range is bound right before it's drawn
-			rsl::array<LcdRegisters, lcd::g_screen_height_px> m_uploaded_registers;
-			rsl::array<bool, lcd::g_screen_height_px> m_is_registers_slot_uploaded;
-
-			// The frame the GPU's copy was uploaded from, a different frame needs to be uploaded in full
-			const LcdFrame* m_uploaded_frame;
 
 			RenderTargetBase* m_render_target;
 		};

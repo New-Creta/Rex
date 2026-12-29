@@ -96,9 +96,10 @@ namespace pokemon
 	//
 	// Video memory and OAM live directly in the LcdFrame that gets drawn, so there's only a single copy of them.
 	// Nothing outside of Hardware writes to the LcdFrame. Every write goes through Hardware, which forwards it to the LcdFrame:
-	// - tile data as a start and a size, only the tiles whose bytes changed get uploaded to the GPU
-	// - tile ids into 1 of the 2 tile maps, only the tile ids that changed get uploaded
-	// - OAM during OAM DMA, only the entries that changed get uploaded
+	// - tile data as a start and a size
+	// - tile ids into 1 of the 2 tile maps
+	// - OAM during OAM DMA
+	// The renderer uploads all of it to the GPU every frame, so it doesn't matter how much of it the game writes.
 	// The registers stay on the CPU. At the end of a frame they're handed to the LcdFrame, split up into ranges of scanlines
 	// when the game changed them in the middle of the frame. Every range gets drawn with its own registers.
 	//

@@ -252,7 +252,7 @@ namespace pokemon
 
 	void Hardware::copy_oam_data()
 	{
-		// Copies all 40 entries, like the original. Only the entries that changed get uploaded to the GPU
+		// Copies all 40 entries, like the original
 		m_lcd.write_oam(0, m_oam_data.data(), static_cast<s32>(m_oam_data.size()));
 	}
 
@@ -301,7 +301,6 @@ namespace pokemon
 		// AutoBgMapTransfer in home/vcopy.asm copies a third of the tile map every frame while hAutoBGTransferEnabled is set,
 		// because the Game Boy can't copy all of it during a single VBlank. That limit doesn't exist here,
 		// so the whole tile map is copied at once, and only when the game asks for it.
-		// Only tile ids that differ from what's in video memory get marked as changed, so an unchanged tile map uploads nothing.
 		//
 		// It's copied row by row because the rows don't line up: a row of the tile map is 20 tiles (the screen's width),
 		// a row of a bg map is 32 tiles. Every row of the tile map lands at the start of a bg map row, leaving the other 12 tiles of it untouched

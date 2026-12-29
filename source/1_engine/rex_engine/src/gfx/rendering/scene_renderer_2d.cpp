@@ -90,7 +90,7 @@ namespace rex
 			render_ctx->transition_buffer(m_palettes_cb.get(), ResourceState::VertexAndConstantBuffer);
 		}
 
-		void SceneRenderer2D::set_lcd_frame(LcdFrame* frame)
+		void SceneRenderer2D::set_lcd_frame(const LcdFrame* frame)
 		{
 			m_lcd_frame = frame;
 		}

@@ -11,6 +11,8 @@
 
 #include "glm/vec2.hpp"
 
+#include "rex_std/stddef.h"
+
 namespace rex
 {
 	namespace gfx
@@ -66,15 +68,30 @@ namespace rex
 			constexpr s32 g_registers_size = g_registers_slot_size * lcd::g_screen_height_px;
 			constexpr s32 g_metadata_offset = align(g_registers_offset + g_registers_size, g_constant_buffer_alignment);
 			constexpr s32 g_metadata_size = align(static_cast<s32>(sizeof(LcdMetaData)), g_constant_buffer_alignment);
-			constexpr s32 g_tile_data_offset = align(g_metadata_offset + g_metadata_size, g_byte_address_view_alignment);
-			constexpr s32 g_tile_data_size = align(static_cast<s32>(sizeof(Vram::tile_blocks)), g_byte_address_element_size);
-			constexpr s32 g_tile_ids_offset = align(g_tile_data_offset + g_tile_data_size, g_byte_address_view_alignment);
-			constexpr s32 g_tile_ids_size = align(static_cast<s32>(sizeof(Vram::tile_maps)), g_byte_address_element_size);
-			constexpr s32 g_oam_offset = align(g_tile_ids_offset + g_tile_ids_size, g_byte_address_view_alignment);
-			constexpr s32 g_oam_size = align(static_cast<s32>(sizeof(Oam)), g_byte_address_element_size);
-			constexpr s32 g_sgb_attributes_offset = align(g_oam_offset + g_oam_size, g_byte_address_view_alignment);
-			constexpr s32 g_sgb_attributes_size = align(static_cast<s32>(sizeof(SgbAttributeMap)), g_byte_address_element_size);
-			constexpr s32 g_gpu_memory_size = g_sgb_attributes_offset + g_sgb_attributes_size;
+
+			// The rest is an exact copy of LcdMemory, uploaded as a single block of bytes.
+			// The offsets of its parts come from the struct, so the views always match what gets uploaded
+			constexpr s32 g_memory_offset = align(g_metadata_offset + g_metadata_size, g_byte_address_view_alignment);
+			constexpr s32 g_memory_size = static_cast<s32>(sizeof(LcdMemory));
+			constexpr s32 g_tile_data_offset = g_memory_offset + static_cast<s32>(offsetof(LcdMemory, vram) + offsetof(Vram, tile_blocks));
+			constexpr s32 g_tile_data_size = static_cast<s32>(sizeof(Vram::tile_blocks));
+			constexpr s32 g_tile_ids_offset = g_memory_offset + static_cast<s32>(offsetof(LcdMemory, vram) + offsetof(Vram, tile_maps));
+			constexpr s32 g_tile_ids_size = static_cast<s32>(sizeof(Vram::tile_maps));
+			constexpr s32 g_oam_offset = g_memory_offset + static_cast<s32>(offsetof(LcdMemory, oam));
+			constexpr s32 g_oam_size = static_cast<s32>(sizeof(Oam));
+			constexpr s32 g_sgb_attributes_offset = g_memory_offset + static_cast<s32>(offsetof(LcdMemory, sgb_attributes));
+			constexpr s32 g_sgb_attributes_size = static_cast<s32>(sizeof(SgbAttributeMap));
+			constexpr s32 g_gpu_memory_size = g_memory_offset + g_memory_size;
+
+			// The views read straight out of the copy of LcdMemory, so its parts have to meet the requirements of a view
+			constexpr bool is_valid_view(s32 offset, s32 size)
+			{
+				return offset % g_byte_address_view_alignment == 0 && size % g_byte_address_element_size == 0;
+			}
+			static_assert(is_valid_view(g_tile_data_offset, g_tile_data_size), "The tile data can't be read through a byte address view");
+			static_assert(is_valid_view(g_tile_ids_offset, g_tile_ids_size), "The tile ids can't be read through a byte address view");
+			static_assert(is_valid_view(g_oam_offset, g_oam_size), "OAM can't be read through a byte address view");
+			static_assert(is_valid_view(g_sgb_attributes_offset, g_sgb_attributes_size), "The attribute map can't be read through a byte address view");
 
 			// The layout in the comment above
 			static_assert(g_metadata_offset == 36864, "The layout of the GPU memory changed: invalid metadata offset. Update the comment above");
@@ -101,10 +118,6 @@ namespace rex
 
 		LcdPass::LcdPass(const LcdPassCreationInfo& creationInfo)
 			: RenderPass(create_desc(creationInfo))
-			, m_uploaded_sgb_enabled(false)
-			, m_uploaded_registers()
-			, m_is_registers_slot_uploaded()
-			, m_uploaded_frame(nullptr)
 			, m_render_target(creationInfo.render_target)
 		{
 			REX_ASSERT_X(m_render_target != nullptr, "No render target provided for render pass");
@@ -114,23 +127,13 @@ namespace rex
 			init_gpu_memory();
 		}
 
-		void LcdPass::render(RenderContext* renderCtx, LcdFrame& frame)
+		void LcdPass::render(RenderContext* renderCtx, const LcdFrame& frame)
 		{
-			// The GPU's copy holds a different frame, so none of it can be reused
-			if (&frame != m_uploaded_frame)
-			{
-				frame.changes().mark_all();
-				m_is_registers_slot_uploaded.fill(false);
-				m_uploaded_frame = &frame;
-
-				// Force the metadata to be uploaded
-				m_uploaded_sgb_enabled = !frame.is_sgb_enabled();
-			}
-
+			// Everything is uploaded every frame, even if it didn't change. It's less than 9KB for a typical frame
+			// and it can't grow with the game, so tracking changes isn't worth it. See the comment of LcdPass for the full reasoning
 			upload_memory(renderCtx, frame);
 			upload_registers(renderCtx, frame);
 			upload_metadata(renderCtx, frame);
-			frame.changes().clear();
 
 			// The GPU memory is read as constant buffers and as byte address buffers in the same draw
 			renderCtx->transition_buffer(m_gpu_memory.get(), ResourceState::VertexAndConstantBuffer | ResourceState::PixelShaderResource);
@@ -203,80 +206,27 @@ namespace rex
 
 		void LcdPass::upload_memory(RenderContext* renderCtx, const LcdFrame& frame)
 		{
-			const LcdFrameChanges& changes = frame.changes();
-
-			// Tiles, uploaded as a start tile and a number of tiles
-			const u8* tile_data = reinterpret_cast<const u8*>(&frame.vram().tile_blocks);
-			for (LcdChangedRange tiles = changes.next_changed_tiles(); tiles.count > 0; tiles = changes.next_changed_tiles(tiles.first + tiles.count))
-			{
-				const s32 offset = tiles.first * lcd::g_num_bytes_per_tile;
-				renderCtx->update_buffer(m_gpu_memory.get(), tile_data + offset, tiles.count * lcd::g_num_bytes_per_tile, g_tile_data_offset + offset);
-			}
-
-			// Tile maps, uploaded row by row, only the columns that changed
-			// This way a redrawn column only uploads the 2 tiles of every row it touches, instead of every tile in between
-			for (s32 map_idx = 0; map_idx < lcd::g_num_bg_maps; ++map_idx)
-			{
-				const u8* tile_ids = frame.vram().tile_maps[map_idx].tile_ids.data();
-				const s32 map_offset = g_tile_ids_offset + map_idx * lcd::g_bg_map_size;
-				for (s32 row = 0; row < lcd::g_bg_map_height; ++row)
-				{
-					const LcdChangedRange columns = changes.changed_tile_ids(map_idx, row);
-					if (columns.count > 0)
-					{
-						const s32 offset = row * lcd::g_bg_map_width + columns.first;
-						renderCtx->update_buffer(m_gpu_memory.get(), tile_ids + offset, columns.count, map_offset + offset);
-					}
-				}
-			}
-
-			// OAM, only the entries that changed
-			const OamEntry* oam = frame.oam().data();
-			for (LcdChangedRange entries = changes.next_changed_oam_entries(0); entries.count > 0; entries = changes.next_changed_oam_entries(entries.first + entries.count))
-			{
-				const s32 offset = entries.first * static_cast<s32>(sizeof(OamEntry));
-				renderCtx->update_buffer(m_gpu_memory.get(), oam + entries.first, entries.count * static_cast<s32>(sizeof(OamEntry)), g_oam_offset + offset);
-			}
-
-			// The attribute map only changes when the game sends a palette command, so it's uploaded as a whole
-			if (changes.sgb_attributes_changed())
-			{
-				renderCtx->update_buffer(m_gpu_memory.get(), frame.sgb_attributes().data(), static_cast<s32>(sizeof(SgbAttributeMap)), g_sgb_attributes_offset);
-			}
+			renderCtx->update_buffer(m_gpu_memory.get(), &frame.memory(), g_memory_size, g_memory_offset);
 		}
 
 		void LcdPass::upload_registers(RenderContext* renderCtx, const LcdFrame& frame)
 		{
+			// There's 1 slot per range of scanlines, the slot of a range is bound right before it's drawn
 			for (s32 i = 0; i < frame.num_line_ranges(); ++i)
 			{
-				const LcdRegisters& registers = frame.line_range(i).registers;
-				if (m_is_registers_slot_uploaded[i] && m_uploaded_registers[i] == registers)
-				{
-					continue;
-				}
-
-				const LcdRegistersGpu gpu_registers = to_gpu(registers);
+				const LcdRegistersGpu gpu_registers = to_gpu(frame.line_range(i).registers);
 				renderCtx->update_buffer(m_gpu_memory.get(), &gpu_registers, sizeof(gpu_registers), g_registers_offset + i * g_registers_slot_size);
-
-				m_uploaded_registers[i] = registers;
-				m_is_registers_slot_uploaded[i] = true;
 			}
 		}
 
 		void LcdPass::upload_metadata(RenderContext* renderCtx, const LcdFrame& frame)
 		{
-			if (frame.is_sgb_enabled() == m_uploaded_sgb_enabled)
-			{
-				return;
-			}
-
 			LcdMetaData metadata{};
 			metadata.inv_render_target_size.x = 1.0f / m_render_target->width();
 			metadata.inv_render_target_size.y = 1.0f / m_render_target->height();
 			metadata.sgb_enabled = frame.is_sgb_enabled() ? 1 : 0;
 
 			renderCtx->update_buffer(m_gpu_memory.get(), &metadata, sizeof(metadata), g_metadata_offset);
-			m_uploaded_sgb_enabled = frame.is_sgb_enabled();
 		}
 
 		void LcdPass::draw_line_range(RenderContext* renderCtx, s32 registersSlot, s32 firstLine, s32 endLine)

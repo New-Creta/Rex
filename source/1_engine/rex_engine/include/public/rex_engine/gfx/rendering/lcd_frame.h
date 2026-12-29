@@ -12,8 +12,8 @@ namespace rex
 		// The Game Boy's LCD draws a frame from video memory (tiles and tile maps),
 		// object attribute memory (sprites) and a handful of registers.
 		//
-		// Video memory and OAM keep their contents between frames, both on the Game Boy and on the GPU.
-		// The game only writes what it wants to change, and only what changed gets uploaded to the GPU again.
+		// Video memory and OAM keep their contents between frames, so the game only writes what it wants to change.
+		// All of it gets uploaded to the GPU every frame, whether it changed or not. See LcdPass for why.
 		//
 		// The registers never live on the GPU as memory. They're set right before a draw, the same way the LCD reads them while drawing.
 		// A game can change a register in the middle of a frame (eg. scroll only part of the screen),
@@ -32,6 +32,7 @@ namespace rex
 			constexpr s32 g_num_tiles_per_block = 128;
 			constexpr s32 g_num_tile_blocks = 3;
 			constexpr s32 g_num_vram_tiles = g_num_tile_blocks * g_num_tiles_per_block;
+			constexpr s32 g_tile_data_size = g_num_vram_tiles * g_num_bytes_per_tile;
 
 			// A tile map is 32x32 tile ids (256x256 pixels), there are 2 of them ($9800 and $9C00)
 			constexpr s32 g_bg_map_width = 32;
@@ -266,61 +267,26 @@ namespace rex
 		using SgbAttributeMap = rsl::array<u8, sgb::g_attribute_map_size>;
 
 		// ---------------------------------
-		// Changes
+		// Memory
 		// ---------------------------------
 
-		// A run of consecutive tiles, OAM entries or tile ids that changed
-		struct LcdChangedRange
+		// All the memory the LCD reads from while drawing.
+		// It's copied to the GPU as a single block of bytes, so the shader reads it with exactly this layout.
+		// Every member is made up of bytes only, so there's no padding in between them
+		struct LcdMemory
 		{
-			s32 first;
-			s32 count; // 0 if nothing changed
+			Vram vram;
+			Oam oam;
+			SgbAttributeMap sgb_attributes;
 		};
-
-		// Tracks what changed in an LcdFrame since it was last uploaded to the GPU
-		class LcdFrameChanges
-		{
-		public:
-			// Nothing has been uploaded yet, so everything starts out as changed
-			LcdFrameChanges();
-
-			void mark_tile(s32 tileIdx);
-			void mark_tile_id(s32 mapIdx, s32 row, s32 column);
-			void mark_oam_entry(s32 entryIdx);
-			void mark_sgb_attributes();
-			// Mark everything as changed
-			void mark_all();
-			// Call once the changes are uploaded
-			void clear();
-
-			// The first run of changed tiles, starting the search at a tile. The count is 0 if no tile changed from there on
-			LcdChangedRange next_changed_tiles(s32 fromTileIdx = 0) const;
-			// The first run of changed OAM entries, starting the search at an entry. The count is 0 if no entry changed from there on
-			LcdChangedRange next_changed_oam_entries(s32 fromEntryIdx) const;
-			// The columns of a row of a tile map that changed, from the first changed column to the last. The count is 0 if nothing in the row changed
-			LcdChangedRange changed_tile_ids(s32 mapIdx, s32 row) const;
-			bool sgb_attributes_changed() const;
-
-		private:
-			// The first column and one past the last column of a tile map row that changed, equal if nothing changed
-			struct RowChanges
-			{
-				s8 begin;
-				s8 end;
-			};
-
-			rsl::array<bool, lcd::g_num_vram_tiles> m_tiles;
-			rsl::array<RowChanges, lcd::g_num_bg_maps * lcd::g_bg_map_height> m_tile_map_rows;
-			rsl::array<bool, lcd::g_num_oam_entries> m_oam_entries;
-			bool m_sgb_attributes;
-		};
+		static_assert(sizeof(LcdMemory) == sizeof(Vram) + sizeof(Oam) + sizeof(SgbAttributeMap), "The LCD's memory can't have padding, the shader relies on it");
 
 		// ---------------------------------
 		// Frame
 		// ---------------------------------
 
 		// Everything the LCD needs to draw a frame.
-		// Whoever emulates the Game Boy writes into it, the renderer uploads what changed and draws it.
-		// Writing a value that's already there isn't a change, so it doesn't get uploaded
+		// Whoever emulates the Game Boy writes into it, the renderer uploads and draws it
 		class LcdFrame
 		{
 		public:
@@ -329,7 +295,7 @@ namespace rex
 			// ---------------------------------
 			// Writing
 			// ---------------------------------
-			// Write tile data, the offset is in bytes from the start of the first tile block ($8000). Marks the tiles whose bytes changed
+			// Write tile data, the offset is in bytes from the start of the first tile block ($8000)
 			void write_tile_data(s32 offset, const u8* data, s32 size);
 			// Set a range of tile data bytes to a single value, the offset is in bytes from the start of the first tile block ($8000)
 			void fill_tile_data(s32 offset, u8 value, s32 size);
@@ -349,27 +315,18 @@ namespace rex
 			// ---------------------------------
 			// Reading
 			// ---------------------------------
-			const Vram& vram() const;
-			const Oam& oam() const;
-			const SgbAttributeMap& sgb_attributes() const;
+			// Video memory, OAM and the Super Game Boy's attribute map
+			const LcdMemory& memory() const;
 			bool is_sgb_enabled() const;
 			s32 num_line_ranges() const;
 			const LcdLineRange& line_range(s32 idx) const;
 
-			// What changed since the renderer last uploaded the frame
-			const LcdFrameChanges& changes() const;
-			LcdFrameChanges& changes();
-
 		private:
-			Vram m_vram;
-			Oam m_oam;
-			SgbAttributeMap m_sgb_attributes;
+			LcdMemory m_memory;
 			bool m_sgb_enabled;
 
 			rsl::array<LcdLineRange, lcd::g_screen_height_px> m_line_ranges;
 			s32 m_num_line_ranges;
-
-			LcdFrameChanges m_changes;
 		};
 	}
 }
