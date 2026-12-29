@@ -1,7 +1,5 @@
 #include "pokemon/system/super_game_boy.h"
 
-#include "pokemon/system/hardware.h"
-
 #include "rex_engine/diagnostics/assert.h"
 #include "rex_engine/gfx/rendering/scene_renderer_2d.h"
 
@@ -76,8 +74,8 @@ namespace pokemon
 		}
 	}
 
-	SuperGameBoy::SuperGameBoy(Hardware& hw)
-		: m_hw(hw)
+	SuperGameBoy::SuperGameBoy(rex::gfx::Lcd& lcd)
+		: m_lcd(lcd)
 		, m_palettes()
 	{}
 
@@ -85,7 +83,7 @@ namespace pokemon
 	{
 		// The original game sends the palettes to the Super Game Boy here (PAL_TRN).
 		// They're kept in ROM instead, PAL_SET reads them from there
-		m_hw.enable_sgb();
+		m_lcd.enable_sgb();
 	}
 
 	void SuperGameBoy::pal_set(const PalPacket& packet)
@@ -148,19 +146,19 @@ namespace pokemon
 					{
 						if (control & attr_blk::g_border)
 						{
-							m_hw.set_sgb_attribute(x, y, border_palette);
+							m_lcd.write_sgb_attribute(x, y, border_palette);
 						}
 					}
 					else if (in_rect)
 					{
 						if (control & attr_blk::g_inside)
 						{
-							m_hw.set_sgb_attribute(x, y, data_set.inside_palette);
+							m_lcd.write_sgb_attribute(x, y, data_set.inside_palette);
 						}
 					}
 					else if (control & attr_blk::g_outside)
 					{
-						m_hw.set_sgb_attribute(x, y, data_set.outside_palette);
+						m_lcd.write_sgb_attribute(x, y, data_set.outside_palette);
 					}
 				}
 			}

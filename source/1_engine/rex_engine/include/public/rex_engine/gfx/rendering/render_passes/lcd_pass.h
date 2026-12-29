@@ -1,7 +1,7 @@
 #pragma once
 
 #include "rex_engine/gfx/rendering/render_pass.h"
-#include "rex_engine/gfx/rendering/lcd_frame.h"
+#include "rex_engine/gfx/rendering/lcd.h"
 
 #include "rex_engine/gfx/resources/gpu_buffer.h"
 #include "rex_engine/gfx/resources/static_mesh.h"
@@ -29,7 +29,7 @@ namespace rex
 			LcdRegisters registers;
 		};
 
-		// Draws a full Game Boy frame (background, window and sprites) from an LcdFrame.
+		// Draws a full Game Boy frame (background, window and sprites) from an Lcd.
 		// The pixel shader decodes video memory, OAM and the Super Game Boy's attribute map the same way the LCD would.
 		// The registers are set right before every draw. A frame uses as many draw calls as there are register changes.
 		// Meaning if no register changes happen, a frame is drawn with a single draw. However if a scx change is done throughout
@@ -59,7 +59,7 @@ namespace rex
 
 			// Upload the frame and draw it.
 			// Nothing is drawn while the LCD is off, so the render target has to be cleared before calling this
-			void render(RenderContext* renderCtx, const LcdFrame& frame);
+			void render(RenderContext* renderCtx, const Lcd& lcd);
 
 		private:
 			RenderPassDesc create_desc(const LcdPassCreationInfo& creationInfo) const;
@@ -67,11 +67,11 @@ namespace rex
 			void init_gpu_memory();
 
 			// Upload video memory, OAM and the attribute map
-			void upload_memory(RenderContext* renderCtx, const LcdFrame& frame);
+			void upload_memory(RenderContext* renderCtx, const Lcd& lcd);
 			// Upload the registers of every range of scanlines
 			void upload_registers(RenderContext* renderCtx, const temp_vector<LcdLineRange>& lineRanges);
 			// Upload the data that's the same for the whole frame
-			void upload_metadata(RenderContext* renderCtx, const LcdFrame& frame);
+			void upload_metadata(RenderContext* renderCtx, const Lcd& lcd);
 
 			// Draw a range of scanlines using the registers in a slot of the registers buffer
 			void draw_line_range(RenderContext* renderCtx, s32 registersSlot, s32 firstLine, s32 endLine);

@@ -21,7 +21,7 @@ namespace rex
 		// Games written for the original Game Boy use background palette 0 and sprite palettes 0 and 1 (selected by rOBP0 and rOBP1).
 		// Changing the colours of these palettes is all that's needed to recolour the game.
 		//
-		// On a Super Game Boy, there's a palette for every 8x8 pixel area of the screen, picking 1 of 4 colour palettes (see sgb in lcd_frame.h).
+		// On a Super Game Boy, there's a palette for every 8x8 pixel area of the screen, picking 1 of 4 colour palettes (see sgb in lcd.h).
 		// Those 4 palettes are background palettes 0-3. The Super Game Boy doesn't tell sprites and the background apart,
 		// so sprites are coloured with the background palette of the area they're drawn in.
 

@@ -59,9 +59,10 @@ namespace pokemon
 	void BlackBordersState::intro_draw_black_bars()
 	{
 		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = hw.lcd();
 
 		// IntroClearScreen
-		hw.fill_tile_ids(vram::vBGMap1, 0, g_bg_map_width * constants::g_screen_height_in_tiles);
+		lcd.fill_tile_ids(vram::vBGMap1, 0, g_bg_map_width * constants::g_screen_height_in_tiles);
 
 		// IntroPlaceBlackTiles
 		auto place_black_tiles = [](u8* dst, s32 count)
@@ -74,14 +75,14 @@ namespace pokemon
 
 		place_black_tiles(hw.screen_tile_id(0, 0), constants::g_screen_width_in_tiles * 4);
 		place_black_tiles(hw.screen_tile_id(0, 14), constants::g_screen_width_in_tiles * 4);
-		hw.fill_tile_ids(vram::vBGMap1, 1, g_bg_map_width * 4);
-		hw.fill_tile_ids(static_cast<u16>(vram::vBGMap1 + 14 * g_bg_map_width), 1, g_bg_map_width * 4);
+		lcd.fill_tile_ids(vram::vBGMap1, 1, g_bg_map_width * 4);
+		lcd.fill_tile_ids(vram::vBGMap1 + 14 * g_bg_map_width, 1, g_bg_map_width * 4);
 		hw.transfer_bg_map();
 	}
 
 	void BlackBordersState::load_intro_graphics()
 	{
-		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = m_ctx.hw.lcd();
 		const GfxLibrary& gfx = m_ctx.gfx;
 
 		// FightIntroBackMon: gengar.2bpp followed by a blank tile
@@ -105,9 +106,9 @@ namespace pokemon
 
 		REX_ASSERT_X(back_mon.size() + game_freak_intro.size() <= tiles_to_bytes(lcd::g_num_tiles_per_block), "Intro graphics don't fit in vChars2");
 
-		hw.copy_tile_data(vram::vChars2, back_mon.data(), back_mon.size());
-		hw.copy_tile_data(static_cast<u16>(vram::vChars2 + back_mon.size()), game_freak_intro.data(), game_freak_intro.size());
-		hw.copy_tile_data(vram::vChars1, game_freak_intro.data(), game_freak_intro.size());
-		hw.copy_tile_data(vram::vChars0, front_mon.data(), front_mon.size());
+		lcd.write_tile_data(vram::vChars2, back_mon.data(), back_mon.size());
+		lcd.write_tile_data(vram::vChars2 + back_mon.size(), game_freak_intro.data(), game_freak_intro.size());
+		lcd.write_tile_data(vram::vChars1, game_freak_intro.data(), game_freak_intro.size());
+		lcd.write_tile_data(vram::vChars0, front_mon.data(), front_mon.size());
 	}
 }

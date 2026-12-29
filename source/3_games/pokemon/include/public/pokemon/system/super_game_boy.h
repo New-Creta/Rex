@@ -1,13 +1,11 @@
 #pragma once
 
 #include "rex_engine/engine/types.h"
-#include "rex_engine/gfx/rendering/lcd_frame.h"
+#include "rex_engine/gfx/rendering/lcd.h"
 #include "rex_engine/gfx/rendering/palettes.h"
 
 namespace pokemon
 {
-	class Hardware;
-
 	// The colour palettes the game sends to the Super Game Boy when it boots (SuperPalettes, data/sgb/sgb_palettes.asm)
 	// Names and order match the PAL_* constants in constants/palette_constants.asm
 	enum class SgbPalette : u8
@@ -103,7 +101,7 @@ namespace pokemon
 	class SuperGameBoy
 	{
 	public:
-		explicit SuperGameBoy(Hardware& hw);
+		explicit SuperGameBoy(rex::gfx::Lcd& lcd);
 
 		// LoadSGB: the game checks if it runs on a Super Game Boy and sends it the palettes.
 		// This port always runs on a Super Game Boy
@@ -115,7 +113,7 @@ namespace pokemon
 		void attr_blk(const BlkPacket& packet);
 
 	private:
-		Hardware& m_hw;
+		rex::gfx::Lcd& m_lcd;
 
 		// The colours of the 4 active palettes, as they're uploaded to the renderer
 		rex::gfx::ScreenPalettes m_palettes;

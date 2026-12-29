@@ -58,6 +58,7 @@ namespace pokemon
 	void StartMenuState::build_program()
 	{
 		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = hw.lcd();
 		FrameProgram& program = m_program;
 
 		// MainMenu, engine/menus/main_menu.asm
@@ -90,15 +91,15 @@ namespace pokemon
 		// ClearScreen's Delay3
 		add_delay3(program);
 		// Step: draw the menu.
-		program.add_instant([this, &hw]()
+		program.add_instant([this, &hw, &lcd]()
 			{
 				// The default Super Game Boy colours
 				m_ctx.palettes.run_default();
 
 				// LoadTextBoxTilePatterns and LoadFontTilePatterns: the text box border tiles and the font.
 				// The title screen put its own graphics in those places, so they have to be loaded again before drawing text
-				m_ctx.gfx.load_into_vram(hw, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/font/font_extra.png");
-				m_ctx.gfx.load_into_vram(hw, vram::vFont, "Pokemon/gfx/font/font.png");
+				m_ctx.gfx.load_into_vram(lcd, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/font/font_extra.png");
+				m_ctx.gfx.load_into_vram(lcd, vram::vFont, "Pokemon/gfx/font/font.png");
 
 				// .noSaveFile: the text box, 4x13 tiles on the inside, and the 2 menu items
 				hw.draw_text_box_border(ScreenTileCoord(0, 0), 4, 13);

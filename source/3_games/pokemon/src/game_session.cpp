@@ -33,7 +33,7 @@ namespace pokemon
 		: m_hw()
 		, m_joypad()
 		, m_gfx()
-		, m_sgb(m_hw)
+		, m_sgb(m_hw.lcd())
 		, m_palette_commands(m_sgb)
 		, m_ctx{ m_hw, m_joypad, m_gfx, m_palette_commands }
 		, m_clock()
@@ -45,7 +45,7 @@ namespace pokemon
 	}
 	GameSession::~GameSession()
 	{
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(nullptr);
+		rex::gfx::scene_renderer::instance()->set_lcd(nullptr);
 	}
 
 	void GameSession::post_init()
@@ -68,7 +68,7 @@ namespace pokemon
 		rex::gfx::scene_renderer::instance()->set_palettes(rex::gfx::load_screen_palettes("Pokemon/palettes/dmg.json"));
 
 		// The screen shows the emulated LCD, unless a game state says otherwise
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(m_hw.lcd());
+		rex::gfx::scene_renderer::instance()->set_lcd(&m_hw.lcd());
 	}
 	void GameSession::init_hardware()
 	{

@@ -103,6 +103,7 @@ namespace pokemon
 	void TitleScreenState::build_program()
 	{
 		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = hw.lcd();
 		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
@@ -164,7 +165,7 @@ namespace pokemon
 		// ClearScreen's Delay3
 		add_delay3(program);
 		// Step: load the graphics and build the whole title screen.
-		program.add_instant([this, &hw]()
+		program.add_instant([this, &hw, &lcd]()
 			{
 				const GfxLibrary& gfx = m_ctx.gfx;
 
@@ -174,18 +175,18 @@ namespace pokemon
 
 				// Load the tile data. Background tile ids 0x80-0xFF are tiles in vChars1, tile ids 0x00-0x7F tiles in vChars2.
 				// LoadFontTilePatterns: the font into vChars1, most of it gets overwritten by the logo below like in the original
-				gfx.load_into_vram(hw, vram::vFont, "Pokemon/gfx/font/font.png");
+				gfx.load_into_vram(lcd, vram::vFont, "Pokemon/gfx/font/font.png");
 				// NintendoCopyrightLogoGraphics, 5 tiles: the "©'95.'96.'98" part of the copyright, tile ids 0x41-0x45
 				rsl::vector<u8> copyright = gfx.load("Pokemon/gfx/splash/copyright.png");
-				hw.copy_tile_data(vram::vTitleLogo2 + tiles_to_bytes(16), copyright.data(), tiles_to_bytes(5));
+				lcd.write_tile_data(vram::vTitleLogo2 + tiles_to_bytes(16), copyright.data(), tiles_to_bytes(5));
 				// GameFreakLogoGraphics, 9 tiles: the "GAME FREAK inc." part of the copyright, tile ids 0x46-0x4E
-				gfx.load_into_vram(hw, vram::vTitleLogo2 + tiles_to_bytes(16 + 5), "Pokemon/gfx/title/gamefreak_inc.png");
+				gfx.load_into_vram(lcd, vram::vTitleLogo2 + tiles_to_bytes(16 + 5), "Pokemon/gfx/title/gamefreak_inc.png");
 				// PokemonLogoGraphics, the first $60 tiles go into vTitleLogo (tile ids 0x80-0xDF), the next $10 tiles into vTitleLogo2 (tile ids 0x31-0x40)
 				rsl::vector<u8> pokemon_logo = gfx.load("Pokemon/gfx/title/pokemon_logo.png");
-				hw.copy_tile_data(vram::vTitleLogo, pokemon_logo.data(), tiles_to_bytes(0x60));
-				hw.copy_tile_data(vram::vTitleLogo2, pokemon_logo.data() + tiles_to_bytes(0x60), tiles_to_bytes(0x10));
+				lcd.write_tile_data(vram::vTitleLogo, pokemon_logo.data(), tiles_to_bytes(0x60));
+				lcd.write_tile_data(vram::vTitleLogo2, pokemon_logo.data() + tiles_to_bytes(0x60), tiles_to_bytes(0x10));
 				// Version_GFX: "Red Version", tile ids 0x60 onwards
-				gfx.load_into_vram(hw, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/title/red_version.png");
+				gfx.load_into_vram(lcd, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/title/red_version.png");
 
 				// ClearBothBGMaps: both bg maps start out empty, whatever the previous screen left in them is gone
 				hw.clear_bg_map(vram::vBGMap0);
@@ -213,7 +214,7 @@ namespace pokemon
 				draw_player_character();
 
 				// put a pokeball in the player's hand: the 11th sprite is the ball, move it to its resting position
-				hw.write_oam_entry_y(g_title_ball_sprite, 0x74);
+				lcd.write_oam_entry_y(g_title_ball_sprite, 0x74);
 
 				// place tiles for title screen copyright: row 17, from column 2
 				for (s32 i = 0; i < static_cast<s32>(sizeof(g_title_screen_copyright_tiles)); ++i)
@@ -411,10 +412,10 @@ namespace pokemon
 		program.add_instant([&hw]() { hw.gb_pal_white_out(); });
 		add_delay3(program);
 		// Step: clear the screen for the main menu.
-		program.add_instant([&hw]()
+		program.add_instant([&hw, &lcd]()
 			{
 				// The player character's sprites
-				hw.clear_sprites();
+				lcd.clear_sprites();
 				// The window covers the whole screen from now on. The main menu that's drawn next gets copied into vBGMap1
 				// (the last copy below makes it the destination). With rLCDC as it is, that's the window's bg map, so the menu shows up through the window
 				hw.set_window_y(0);
@@ -439,6 +440,7 @@ namespace pokemon
 	void TitleScreenState::load_title_mon_sprite()
 	{
 		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = hw.lcd();
 
 		// LoadFrontSpriteByMonIndex: the pic is placed in a 7x7 tile buffer, bottom aligned and horizontally centered
 		rsl::string path(rex::path::join(m_front_pic_dir, m_title_mons[m_title_mon]));
@@ -468,7 +470,7 @@ namespace pokemon
 				}
 			}
 		}
-		hw.copy_tile_data(vram::vFrontPic, buffer.data(), buffer.size());
+		lcd.write_tile_data(vram::vFrontPic, buffer.data(), buffer.size());
 
 		// CopyUncompressedPicToHL: hlcoord 5, 10, tile ids placed column by column, starting from 0
 		u8 tile = 0;
@@ -483,10 +485,10 @@ namespace pokemon
 
 	void TitleScreenState::draw_player_character()
 	{
-		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = m_ctx.hw.lcd();
 
-		m_ctx.gfx.load_into_vram(hw, vram::vSprites, "Pokemon/gfx/title/player.png");
-		hw.clear_sprites();
+		m_ctx.gfx.load_into_vram(lcd, vram::vSprites, "Pokemon/gfx/title/player.png");
+		lcd.clear_sprites();
 
 		// The original only writes the Y, X and tile, the attributes stay 0 as clear_sprites left them
 		u8 tile = 0;
@@ -501,7 +503,7 @@ namespace pokemon
 				sprite.y = y;
 				sprite.x = x;
 				sprite.tile = tile++;
-				hw.write_oam_entry(entry_idx++, sprite);
+				lcd.write_oam_entry(entry_idx++, sprite);
 				x += 8;
 			}
 			y += 8;
@@ -557,7 +559,7 @@ namespace pokemon
 
 				if (frame.ball_y != 0)
 				{
-					m_ctx.hw.write_oam_entry_y(g_title_ball_sprite, frame.ball_y);
+					m_ctx.hw.lcd().write_oam_entry_y(g_title_ball_sprite, frame.ball_y);
 				}
 
 				return numFramesWaited + 1 == frames.size() ? StepResult::Next : StepResult::Wait;

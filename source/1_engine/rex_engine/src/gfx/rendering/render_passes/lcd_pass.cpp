@@ -119,24 +119,24 @@ namespace rex
 			// Split a frame up into ranges of scanlines, starting a new range wherever scx changes.
 			// The ranges go from top to bottom, the first one starts at the top of the screen.
 			// They're allocated with the single frame allocator, so they can't be kept around after rendering
-			temp_vector<LcdLineRange> split_into_line_ranges(const LcdFrame& frame)
+			temp_vector<LcdLineRange> split_into_line_ranges(const Lcd& lcd)
 			{
 				temp_vector<LcdLineRange> line_ranges;
 
 				// The single frame allocator doesn't free anything until the end of the frame,
 				// so growing the vector would leave its old buffers behind. Allocate enough for every range up front
-				line_ranges.reserve(1 + frame.num_scx_overrides());
-				line_ranges.push_back(LcdLineRange{ 0, frame.registers() });
+				line_ranges.reserve(1 + lcd.num_scx_overrides());
+				line_ranges.push_back(LcdLineRange{ 0, lcd.registers() });
 
-				for (s32 i = 0; i < frame.num_scx_overrides(); ++i)
+				for (s32 i = 0; i < lcd.num_scx_overrides(); ++i)
 				{
-					const LcdScxWrite& write = frame.scx_override(i);
+					const LcdScxWrite& write = lcd.scx_override(i);
 
 					// Every scanline has at most 1 write, so only a write at the top of the screen shares its scanline with a range, the first one.
 					// It replaces the scx the frame starts with
 					if (write.line > 0)
 					{
-						line_ranges.push_back(LcdLineRange{ write.line, frame.registers() });
+						line_ranges.push_back(LcdLineRange{ write.line, lcd.registers() });
 					}
 					line_ranges.back().registers.scx = write.scx;
 				}
@@ -156,15 +156,15 @@ namespace rex
 			init_gpu_memory();
 		}
 
-		void LcdPass::render(RenderContext* renderCtx, const LcdFrame& frame)
+		void LcdPass::render(RenderContext* renderCtx, const Lcd& lcd)
 		{
-			const temp_vector<LcdLineRange> line_ranges = split_into_line_ranges(frame);
+			const temp_vector<LcdLineRange> line_ranges = split_into_line_ranges(lcd);
 
 			// Everything is uploaded every frame, even if it didn't change. It's less than 9KB for a typical frame
 			// and it can't grow with the game, so tracking changes isn't worth it. See the comment of LcdPass for the full reasoning
-			upload_memory(renderCtx, frame);
+			upload_memory(renderCtx, lcd);
 			upload_registers(renderCtx, line_ranges);
-			upload_metadata(renderCtx, frame);
+			upload_metadata(renderCtx, lcd);
 
 			// The GPU memory is read as constant buffers and as byte address buffers in the same draw
 			renderCtx->transition_buffer(m_gpu_memory.get(), ResourceState::VertexAndConstantBuffer | ResourceState::PixelShaderResource);
@@ -175,7 +175,7 @@ namespace rex
 
 			// Like the LCD, draw the screen top to bottom, setting the registers before every range of scanlines
 			// While the LCD is off it doesn't draw anything, so the screen keeps the colour the render target was cleared to
-			if (frame.registers().lcdc.lcd_enable)
+			if (lcd.registers().lcdc.lcd_enable)
 			{
 				for (s32 i = 0; i < line_ranges.size(); ++i)
 				{
@@ -233,9 +233,9 @@ namespace rex
 			set("LcdRegisters", m_gpu_memory.get(), g_registers_offset);
 		}
 
-		void LcdPass::upload_memory(RenderContext* renderCtx, const LcdFrame& frame)
+		void LcdPass::upload_memory(RenderContext* renderCtx, const Lcd& lcd)
 		{
-			renderCtx->update_buffer(m_gpu_memory.get(), &frame.memory(), g_memory_size, g_memory_offset);
+			renderCtx->update_buffer(m_gpu_memory.get(), &lcd.memory(), g_memory_size, g_memory_offset);
 		}
 
 		void LcdPass::upload_registers(RenderContext* renderCtx, const temp_vector<LcdLineRange>& lineRanges)
@@ -248,12 +248,12 @@ namespace rex
 			}
 		}
 
-		void LcdPass::upload_metadata(RenderContext* renderCtx, const LcdFrame& frame)
+		void LcdPass::upload_metadata(RenderContext* renderCtx, const Lcd& lcd)
 		{
 			LcdMetaData metadata{};
 			metadata.inv_render_target_size.x = 1.0f / m_render_target->width();
 			metadata.inv_render_target_size.y = 1.0f / m_render_target->height();
-			metadata.sgb_enabled = frame.is_sgb_enabled() ? 1 : 0;
+			metadata.sgb_enabled = lcd.is_sgb_enabled() ? 1 : 0;
 
 			renderCtx->update_buffer(m_gpu_memory.get(), &metadata, sizeof(metadata), g_metadata_offset);
 		}

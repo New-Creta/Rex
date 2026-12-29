@@ -18,24 +18,6 @@ namespace pokemon
 			REX_ASSERT("Character '{}' is not in the charmap", c);
 			return constants::chars::space;
 		}
-
-		// Split a run of tile ids starting at a video memory offset in 0x1800-0x1FFF into the part in vBGMap0 and the part in vBGMap1.
-		// Calls func(mapIdx, offset in the map, count) for every part, in order
-		template <typename Func>
-		void for_each_tile_map_part(s32 dstOffsetInVram, s32 count, Func&& func)
-		{
-			// Offset from the start of the first tile map, the second map follows it directly
-			s32 offset = dstOffsetInVram - vram::vBGMap0;
-			const s32 end = offset + count;
-			while (offset < end)
-			{
-				const s32 map_idx = offset / rex::gfx::lcd::g_bg_map_size;
-				const s32 offset_in_map = offset % rex::gfx::lcd::g_bg_map_size;
-				const s32 part_count = rsl::min(end - offset, rex::gfx::lcd::g_bg_map_size - offset_in_map);
-				func(map_idx, offset_in_map, part_count);
-				offset += part_count;
-			}
-		}
 	}
 
 	Hardware::Hardware()
@@ -104,7 +86,7 @@ namespace pokemon
 	}
 
 	// ---------------------------------
-	// Memory access
+	// Screen tile map
 	// ---------------------------------
 	u8* Hardware::screen_tile_id(s32 x, s32 y)
 	{
@@ -112,93 +94,9 @@ namespace pokemon
 		return m_tilemap.data() + y * constants::g_screen_width_in_tiles + x;
 	}
 
-	const rex::gfx::OamEntry& Hardware::oam_entry(s32 entryIdx) const
-	{
-		REX_ASSERT_X(entryIdx >= 0 && entryIdx < rex::gfx::lcd::g_num_oam_entries, "Entry {} doesn't exist in OAM", entryIdx);
-		return m_lcd.memory().oam[entryIdx];
-	}
-	void Hardware::write_oam_entry(s32 entryIdx, const rex::gfx::OamEntry& entry)
-	{
-		REX_ASSERT_X(entryIdx >= 0 && entryIdx < rex::gfx::lcd::g_num_oam_entries, "Entry {} doesn't exist in OAM", entryIdx);
-		m_lcd.write_oam(entryIdx, &entry, 1);
-	}
-	void Hardware::write_oam_entry_y(s32 entryIdx, u8 y)
-	{
-		rex::gfx::OamEntry entry = oam_entry(entryIdx);
-		entry.y = y;
-		write_oam_entry(entryIdx, entry);
-	}
-	void Hardware::write_oam_entry_position(s32 entryIdx, u8 x, u8 y)
-	{
-		rex::gfx::OamEntry entry = oam_entry(entryIdx);
-		entry.x = x;
-		entry.y = y;
-		write_oam_entry(entryIdx, entry);
-	}
-	void Hardware::move_oam_entry(s32 entryIdx, s32 dx, s32 dy)
-	{
-		rex::gfx::OamEntry entry = oam_entry(entryIdx);
-		entry.x = static_cast<u8>(entry.x + dx);
-		entry.y = static_cast<u8>(entry.y + dy);
-		write_oam_entry(entryIdx, entry);
-	}
-	void Hardware::copy_oam_entries(s32 dstEntryIdx, s32 srcEntryIdx, s32 count)
-	{
-		const s32 num_entries = rex::gfx::lcd::g_num_oam_entries;
-		REX_ASSERT_X(count >= 0 && dstEntryIdx >= 0 && srcEntryIdx >= 0 && dstEntryIdx + count <= num_entries && srcEntryIdx + count <= num_entries,
-			"Copying {} OAM entries from entry {} to entry {} goes outside of OAM", count, srcEntryIdx, dstEntryIdx);
-
-		// The source and destination can overlap, so read from a copy (160 bytes) to not overwrite source entries before they're copied
-		const rex::gfx::Oam src_oam = m_lcd.memory().oam;
-		m_lcd.write_oam(dstEntryIdx, src_oam.data() + srcEntryIdx, count);
-	}
-
-	void Hardware::copy_tile_data(u16 dstOffsetInVram, const u8* src, s32 numBytes)
-	{
-		REX_ASSERT_X(dstOffsetInVram + numBytes <= vram::g_tile_data_end, "Copying outside of tile data, {} bytes to offset {:#06x}", numBytes, dstOffsetInVram);
-		m_lcd.write_tile_data(dstOffsetInVram, src, numBytes);
-	}
-	void Hardware::fill_tile_data(u16 dstOffsetInVram, u8 value, s32 numBytes)
-	{
-		REX_ASSERT_X(dstOffsetInVram + numBytes <= vram::g_tile_data_end, "Filling outside of tile data, {} bytes at offset {:#06x}", numBytes, dstOffsetInVram);
-		m_lcd.fill_tile_data(dstOffsetInVram, value, numBytes);
-	}
-
-	void Hardware::copy_tile_ids(u16 dstOffsetInVram, const u8* tileIds, s32 count)
-	{
-		REX_ASSERT_X(dstOffsetInVram >= vram::vBGMap0 && dstOffsetInVram + count <= vram::g_vram_end, "Copying outside of the tile maps, {} tile ids to offset {:#06x}", count, dstOffsetInVram);
-		for_each_tile_map_part(dstOffsetInVram, count, [&](s32 mapIdx, s32 offsetInMap, s32 partCount)
-		{
-			m_lcd.write_tile_ids(mapIdx, offsetInMap, tileIds, partCount);
-			tileIds += partCount;
-		});
-	}
-	void Hardware::fill_tile_ids(u16 dstOffsetInVram, u8 tileId, s32 count)
-	{
-		REX_ASSERT_X(dstOffsetInVram >= vram::vBGMap0 && dstOffsetInVram + count <= vram::g_vram_end, "Filling outside of the tile maps, {} tile ids at offset {:#06x}", count, dstOffsetInVram);
-		for_each_tile_map_part(dstOffsetInVram, count, [&](s32 mapIdx, s32 offsetInMap, s32 partCount)
-		{
-			m_lcd.fill_tile_ids(mapIdx, offsetInMap, tileId, partCount);
-		});
-	}
-
 	void Hardware::write_scx_at_line(u8 line, u8 value)
 	{
 		m_lcd.write_scx_at_line(line, value);
-	}
-
-	// ---------------------------------
-	// Super Game Boy
-	// ---------------------------------
-	void Hardware::enable_sgb()
-	{
-		m_lcd.enable_sgb();
-	}
-
-	void Hardware::set_sgb_attribute(s32 x, s32 y, u8 palette)
-	{
-		REX_ASSERT_X(x >= 0 && x < rex::gfx::sgb::g_attribute_map_width && y >= 0 && y < rex::gfx::sgb::g_attribute_map_height, "8x8 pixel area ({}, {}) is outside of the attribute map", x, y);
-		m_lcd.write_sgb_attribute(y * rex::gfx::sgb::g_attribute_map_width + x, palette);
 	}
 
 	// ---------------------------------
@@ -209,9 +107,9 @@ namespace pokemon
 		m_lcd.begin_frame();
 	}
 
-	rex::gfx::LcdFrame* Hardware::lcd()
+	rex::gfx::Lcd& Hardware::lcd()
 	{
-		return &m_lcd;
+		return m_lcd;
 	}
 
 	void Hardware::transfer_bg_map()
@@ -224,8 +122,8 @@ namespace pokemon
 		// a row of a bg map is 32 tiles. Every row of the tile map lands at the start of a bg map row, leaving the other 12 tiles of it untouched
 		for (s32 row = 0; row < constants::g_screen_height_in_tiles; ++row)
 		{
-			const u16 dst_offset_in_vram = static_cast<u16>(m_bg_map_transfer_dest + row * g_bg_map_width);
-			copy_tile_ids(dst_offset_in_vram, screen_tile_id(0, row), constants::g_screen_width_in_tiles);
+			const s32 dst_offset_in_vram = m_bg_map_transfer_dest + row * g_bg_map_width;
+			m_lcd.write_tile_ids(dst_offset_in_vram, screen_tile_id(0, row), constants::g_screen_width_in_tiles);
 		}
 	}
 
@@ -242,32 +140,10 @@ namespace pokemon
 		}
 	}
 
-	void Hardware::clear_sprites()
-	{
-		rex::gfx::Oam oam{};
-		oam.fill(rex::gfx::OamEntry{ 0, 0, 0, 0 });
-		m_lcd.write_oam(0, oam.data(), static_cast<s32>(oam.size()));
-	}
-
-	void Hardware::hide_sprites()
-	{
-		// Y 160 is below the screen
-		for (s32 i = 0; i < rex::gfx::lcd::g_num_oam_entries; ++i)
-		{
-			write_oam_entry_y(i, 160);
-		}
-	}
-
-	void Hardware::clear_vram()
-	{
-		fill_tile_data(vram::vChars0, 0, vram::g_tile_data_end - vram::vChars0);
-		fill_tile_ids(vram::vBGMap0, 0, vram::g_vram_end - vram::vBGMap0);
-	}
-
 	void Hardware::clear_bg_map(u16 dstOffsetInVram)
 	{
 		REX_ASSERT_X(dstOffsetInVram == vram::vBGMap0 || dstOffsetInVram == vram::vBGMap1, "Offset {:#06x} isn't the start of a tile map", dstOffsetInVram);
-		fill_tile_ids(dstOffsetInVram, constants::chars::space, rex::gfx::lcd::g_bg_map_size);
+		m_lcd.fill_tile_ids(dstOffsetInVram, constants::chars::space, rex::gfx::lcd::g_bg_map_size);
 	}
 
 	void Hardware::disable_lcd()

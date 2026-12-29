@@ -110,6 +110,7 @@ namespace pokemon
 	void GamefreakLogoState::build_program()
 	{
 		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = hw.lcd();
 		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
@@ -138,7 +139,7 @@ namespace pokemon
 		// Every frame its 4 sprites move 4 pixels left and 4 pixels down, until the star is below the bottom of the screen (OAM y 160).
 		// That takes 40 frames, the star crosses the screen diagonally from the top right to the bottom left, passing over the logo.
 		// The first frame only moves it, every frame after that first checks whether the user wants to skip
-		program.add([this, &hw](s32 numFramesWaited)
+		program.add([this, &lcd](s32 numFramesWaited)
 			{
 				if (numFramesWaited > 0)
 				{
@@ -148,7 +149,7 @@ namespace pokemon
 						return StepResult::Next;
 					}
 
-					if (hw.oam_entry(0).y == 160)
+					if (lcd.oam_entry(0).y == 160)
 					{
 						return StepResult::Next;
 					}
@@ -156,17 +157,17 @@ namespace pokemon
 
 				for (s32 i = 0; i < 4; ++i)
 				{
-					hw.move_oam_entry(i, -4, 4);
+					lcd.translate_oam_entry(i, -4, 4);
 				}
 				return StepResult::Wait;
 			});
 
 		// Step: clear big star OAM. Its sprites are put at OAM y 160, below the screen, so none of them is visible
-		program.add_instant([&hw]()
+		program.add_instant([&lcd]()
 			{
 				for (s32 i = 0; i < 4; ++i)
 				{
-					hw.write_oam_entry_y(i, 160);
+					lcd.write_oam_entry_y(i, 160);
 				}
 			});
 
@@ -192,11 +193,11 @@ namespace pokemon
 		// Note that their coordinates put them off-screen: OAM (0, 0) is 8 pixels left of and 16 pixels above the screen.
 		// They're drawn behind the background (g_oam_behind_bg): background pixels that aren't colour index 0 cover them.
 		// No star moves until a wave puts it on the screen
-		program.add_instant([this, &hw]()
+		program.add_instant([this, &lcd]()
 			{
 				for (s32 i = 0; i < 24; ++i)
 				{
-					hw.write_oam_entry(i, to_oam_entry(g_small_stars_oam));
+					lcd.write_oam_entry(i, to_oam_entry(g_small_stars_oam));
 				}
 				m_move_down_small_stars_oam_count = 0;
 			});
@@ -209,7 +210,7 @@ namespace pokemon
 		{
 			// Step: introduce new wave of 4 small stars OAM entries, right below the logo (OAM y 0x68, screen line 88).
 			// Also start moving 6 more entries, the ones of this wave plus 2 more, at most 24
-			program.add_instant([this, &hw, &wave]()
+			program.add_instant([this, &lcd, &wave]()
 				{
 					if (wave.is_empty)
 					{
@@ -218,7 +219,7 @@ namespace pokemon
 
 					for (s32 i = 0; i < 4; ++i)
 					{
-						hw.write_oam_entry_position(20 + i, wave.coords[i][1], wave.coords[i][0]);
+						lcd.write_oam_entry_position(20 + i, wave.coords[i][1], wave.coords[i][0]);
 					}
 
 					if (m_move_down_small_stars_oam_count != 24)
@@ -239,9 +240,9 @@ namespace pokemon
 			// Step: shift the existing OAM entries down to make room for the next wave.
 			// the original copies $50 bytes, which is 20 entries, 4 entries further down.
 			// Entries 20-23 keep what they had, until the next wave overwrites them
-			program.add_instant([&hw]()
+			program.add_instant([&lcd]()
 				{
-					hw.copy_oam_entries(0, 4, 20);
+					lcd.copy_oam_entries(0, 4, 20);
 				});
 		}
 
@@ -251,7 +252,7 @@ namespace pokemon
 		program.add_label(g_shooting_star_interrupted_label);
 
 		// Step: clear the screen for the fight scene, leaving only the black bars
-		program.add_instant([&hw]()
+		program.add_instant([&hw, &lcd]()
 			{
 				// IntroClearMiddleOfScreen: clear the area between the black bars, rows 4-13, to tile 0.
 				// The black bars are in the tile map as well, so copying the whole tile map leaves them as they are
@@ -261,7 +262,7 @@ namespace pokemon
 				}
 				hw.transfer_bg_map();
 				// The logo and all stars, whatever is still left of them
-				hw.clear_sprites();
+				lcd.clear_sprites();
 			});
 		// The Delay3 the original does after clearing the middle of the screen, kept so the timing matches
 		add_delay3(program);
@@ -270,6 +271,7 @@ namespace pokemon
 	void GamefreakLogoState::load_shooting_star_graphics()
 	{
 		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = hw.lcd();
 
 		// $f9 and $a4 in the original
 		rex::gfx::LcdRegisters registers = hw.registers();
@@ -279,31 +281,32 @@ namespace pokemon
 
 		// MoveAnimationTiles1 tile 3 (star, top left quadrant) and tile 19 (star, bottom left quadrant)
 		rsl::vector<u8> move_animation_tiles = m_ctx.gfx.load("Pokemon/gfx/battle/move_anim_1.png");
-		hw.copy_tile_data(vram::vChars1 + tiles_to_bytes(0x20), move_animation_tiles.data() + tiles_to_bytes(3), tiles_to_bytes(1));
-		hw.copy_tile_data(vram::vChars1 + tiles_to_bytes(0x21), move_animation_tiles.data() + tiles_to_bytes(19), tiles_to_bytes(1));
-		m_ctx.gfx.load_into_vram(hw, vram::vChars1 + tiles_to_bytes(0x22), "Pokemon/gfx/splash/falling_star.png");
+		lcd.write_tile_data(vram::vChars1 + tiles_to_bytes(0x20), move_animation_tiles.data() + tiles_to_bytes(3), tiles_to_bytes(1));
+		lcd.write_tile_data(vram::vChars1 + tiles_to_bytes(0x21), move_animation_tiles.data() + tiles_to_bytes(19), tiles_to_bytes(1));
+		m_ctx.gfx.load_into_vram(lcd, vram::vChars1 + tiles_to_bytes(0x22), "Pokemon/gfx/splash/falling_star.png");
 
 		constexpr s32 num_logo_sprites = sizeof(g_game_freak_logo_oam_data) / sizeof(g_game_freak_logo_oam_data[0]);
 		for (s32 i = 0; i < num_logo_sprites; ++i)
 		{
-			hw.write_oam_entry(24 + i, to_oam_entry(g_game_freak_logo_oam_data[i]));
+			lcd.write_oam_entry(24 + i, to_oam_entry(g_game_freak_logo_oam_data[i]));
 		}
 
 		constexpr s32 num_star_sprites = sizeof(g_game_freak_shooting_star_oam_data) / sizeof(g_game_freak_shooting_star_oam_data[0]);
 		for (s32 i = 0; i < num_star_sprites; ++i)
 		{
-			hw.write_oam_entry(i, to_oam_entry(g_game_freak_shooting_star_oam_data[i]));
+			lcd.write_oam_entry(i, to_oam_entry(g_game_freak_shooting_star_oam_data[i]));
 		}
 	}
 
 	void GamefreakLogoState::move_down_small_stars()
 	{
 		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = hw.lcd();
 
 		// Move the stars down, starting from wShadowOAMSprite23 going backwards
 		for (s32 i = 0; i < m_move_down_small_stars_oam_count; ++i)
 		{
-			hw.move_oam_entry(23 - i, 0, 1);
+			lcd.translate_oam_entry(23 - i, 0, 1);
 		}
 
 		// Toggle the palette so that the lower star in the small stars tile blinks in and out.

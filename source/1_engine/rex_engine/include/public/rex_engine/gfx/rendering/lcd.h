@@ -40,6 +40,9 @@ namespace rex
 			constexpr s32 g_bg_map_size = g_bg_map_width * g_bg_map_height;
 			constexpr s32 g_num_bg_maps = 2;
 
+			// $8000-$9FFF, the tile data followed by the tile maps
+			constexpr s32 g_vram_size = g_tile_data_size + g_num_bg_maps * g_bg_map_size;
+
 			// Object attribute memory, 40 sprites of 4 bytes: Y, X, tile, attributes
 			constexpr s32 g_num_oam_entries = 40;
 			constexpr s32 g_num_bytes_per_oam_entry = 4;
@@ -100,7 +103,7 @@ namespace rex
 			rsl::array<TileMap, lcd::g_num_bg_maps> tile_maps;         // $9800-$9FFF
 		};
 		static_assert(sizeof(Tile) == lcd::g_num_bytes_per_tile, "A tile must be 16 bytes, the shader relies on it");
-		static_assert(sizeof(Vram) == 0x2000, "Video memory must be laid out like the Game Boy's, the shader relies on it");
+		static_assert(sizeof(Vram) == lcd::g_vram_size, "Video memory must be laid out like the Game Boy's, the shader relies on it");
 
 		// ---------------------------------
 		// Object attribute memory, $FE00-$FE9F
@@ -232,7 +235,7 @@ namespace rex
 			// rSCY, background scroll Y: the row of the 256x256 pixel background tile map that's shown at the top of the screen. Wraps around
 			u8 scy;
 			// rSCX, background scroll X: the column of the 256x256 pixel background tile map that's shown at the left of the screen. Wraps around.
-			// This is the value the frame starts with, use LcdFrame::write_scx_at_line to change it for the scanlines further down
+			// This is the value the frame starts with, use Lcd::write_scx_at_line to change it for the scanlines further down
 			u8 scx;
 			// rWY, window Y: the screen row the top of the window is at. The window covers the screen from here to the bottom, 144 or more hides it
 			u8 wy;
@@ -276,15 +279,18 @@ namespace rex
 		static_assert(sizeof(LcdMemory) == sizeof(Vram) + sizeof(Oam) + sizeof(SgbAttributeMap), "The LCD's memory can't have padding, the shader relies on it");
 
 		// ---------------------------------
-		// Frame
+		// LCD
 		// ---------------------------------
 
-		// Everything the LCD needs to draw a frame.
-		// Whoever emulates the Game Boy writes into it, the renderer uploads and draws it
-		class LcdFrame
+		// The Game Boy's LCD: video memory, OAM, the registers and the Super Game Boy's attribute map, everything needed to draw a frame.
+		// The game writes to it and the renderer uploads and draws it (see LcdPass). 
+		//
+		// Everything is written through functions instead of handing out the memory, so every write gets checked to stay within bounds.
+		// Video memory is addressed with offsets in bytes from its start, so $8000 on the Game Boy is offset 0x0000 and $9FFF is offset 0x1FFF
+		class Lcd
 		{
 		public:
-			LcdFrame();
+			Lcd();
 
 			// Call before writing a new frame. Memory and registers keep their contents,
 			// only the changes write_scx_at_line made to the previous frame are dropped.
@@ -293,23 +299,54 @@ namespace rex
 			void begin_frame();
 
 			// ---------------------------------
-			// Writing
+			// Video memory
 			// ---------------------------------
-			// Write tile data, the offset is in bytes from the start of the first tile block ($8000)
-			void write_tile_data(s32 offset, const u8* data, s32 size);
-			// Set a range of tile data bytes to a single value, the offset is in bytes from the start of the first tile block ($8000)
-			void fill_tile_data(s32 offset, u8 value, s32 size);
-			// Write tile ids into a tile map, the offset is in tiles from the start of the tile map
-			void write_tile_ids(s32 mapIdx, s32 offset, const u8* tileIds, s32 count);
-			// Set a range of a tile map to a single tile id, the offset is in tiles from the start of the tile map
-			void fill_tile_ids(s32 mapIdx, s32 offset, u8 tileId, s32 count);
-			// Write OAM entries, starting at an entry
-			void write_oam(s32 firstEntryIdx, const OamEntry* entries, s32 count);
-			// Set the palette of an 8x8 pixel area of the screen in the Super Game Boy's attribute map
-			void write_sgb_attribute(s32 areaIdx, u8 palette);
+			// Write tile data, the offset has to be within the tile data: 0x0000-0x17FF
+			void write_tile_data(s32 offsetInVram, const u8* data, s32 size);
+			// Set a range of tile data bytes to a single value, the offset has to be within the tile data: 0x0000-0x17FF
+			void fill_tile_data(s32 offsetInVram, u8 value, s32 size);
+			// Write tile ids into the tile maps, the offset has to be within the tile maps: 0x1800-0x1FFF.
+			// The second tile map directly follows the first one, so this can run from one into the other
+			void write_tile_ids(s32 offsetInVram, const u8* tileIds, s32 count);
+			// Set a range of the tile maps to a single tile id, the offset has to be within the tile maps: 0x1800-0x1FFF
+			void fill_tile_ids(s32 offsetInVram, u8 tileId, s32 count);
+			// Set all of video memory to 0, both the tile data and the tile maps
+			void clear_vram();
+
+			// ---------------------------------
+			// OAM
+			// ---------------------------------
+			// The 40 sprites the LCD draws, every entry index has to be 0-39
+			OamEntry oam_entry(s32 entryIdx) const;
+			// Overwrite an entry
+			void write_oam_entry(s32 entryIdx, const OamEntry& entry);
+			// Change the Y of an entry, keeping the rest. Y 160 or more puts the sprite below the screen
+			void write_oam_entry_y(s32 entryIdx, u8 y);
+			// Change the X and Y of an entry, keeping its tile and attributes
+			void write_oam_entry_position(s32 entryIdx, u8 x, u8 y);
+			// Move an entry by a number of pixels. X and Y are bytes, so they wrap around
+			void translate_oam_entry(s32 entryIdx, s32 dx, s32 dy);
+			// Copy a number of entries to another index, the source and destination are allowed to overlap
+			void copy_oam_entries(s32 dstEntryIdx, s32 srcEntryIdx, s32 count);
+			// Set every entry to 0, which puts the sprites above the screen
+			void clear_sprites();
+			// Move every sprite below the screen, keeping the rest of its entry
+			void hide_sprites();
+
+			// ---------------------------------
+			// Super Game Boy
+			// ---------------------------------
 			// Colour the frame with a Super Game Boy, using the attribute map
 			void enable_sgb();
 			void disable_sgb();
+			// Set the palette of an 8x8 pixel area of the screen in the Super Game Boy's attribute map.
+			// x and y are not screen pixels, they count 8x8 pixel areas: x is 0-19 and y is 0-17, (0, 0) is the area at the top left of the screen.
+			// The area at (x, y) covers screen pixels (x * 8, y * 8) up to and including (x * 8 + 7, y * 8 + 7)
+			void write_sgb_attribute(s32 x, s32 y, u8 palette);
+
+			// ---------------------------------
+			// Registers
+			// ---------------------------------
 			// Replace the registers, they keep their values between frames.
 			// To change some of them: copy the current ones with registers(), change the copy and set it back.
 			// This is the only function that changes the registers, so a breakpoint in here catches every change
@@ -331,6 +368,10 @@ namespace rex
 			// The changes of scx in the middle of the frame, from top to bottom. There's at most 1 per scanline
 			s32 num_scx_overrides() const;
 			const LcdScxWrite& scx_override(s32 idx) const;
+
+		private:
+			// Video memory as 1 array of bytes. The tile blocks and tile maps directly follow each other, see Vram
+			u8* vram_bytes();
 
 		private:
 			LcdMemory m_memory;

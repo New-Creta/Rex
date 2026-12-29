@@ -84,6 +84,7 @@ namespace pokemon
 	void FightSceneState::build_program()
 	{
 		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = hw.lcd();
 		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
@@ -215,26 +216,26 @@ namespace pokemon
 		// Steps: GBFadeOutToWhite, 3 palettes that make every shade lighter, 8 frames each, ending all white
 		add_gb_fade_out_to_white();
 		// Step: undo the sideways scroll and remove Nidorino's sprites
-		program.add_instant([&hw]()
+		program.add_instant([&hw, &lcd]()
 			{
 				hw.set_bg_scroll_x(0);
-				hw.clear_sprites();
+				lcd.clear_sprites();
 			});
 		// Step: wait a frame (PlayIntro's DelayFrame)
 		program.add_delay_frames(1);
 
 		// home/init.asm: after PlayIntro, reset the hardware for the title screen
 		// Step: the screen is white, empty everything for the title screen
-		program.add_instant([&hw]()
+		program.add_instant([&hw, &lcd]()
 			{
 				// The original turns the LCD off because it can't clear video memory while the LCD is drawing.
 				// Setting rLCDC below turns it back on in this same step, so here it has no visible effect
 				hw.disable_lcd();
 				// All tile data and both bg maps to 0
-				hw.clear_vram();
+				lcd.clear_vram();
 				// Normal shades again, nothing shows because video memory is empty
 				hw.gb_pal_normal();
-				hw.clear_sprites();
+				lcd.clear_sprites();
 				// Undo what the black borders state changed: the background is drawn from vBGMap0 again,
 				// the window from vBGMap1 and the window is turned back on. The title screen relies on this
 				rex::gfx::LcdRegisters registers = hw.registers();
@@ -272,7 +273,7 @@ namespace pokemon
 				sprite.x = m_base_coord_x;
 				sprite.tile = tile++;
 				sprite.attributes = lcd::g_oam_behind_bg;
-				m_ctx.hw.write_oam_entry(entry_idx++, sprite);
+				m_ctx.hw.lcd().write_oam_entry(entry_idx++, sprite);
 			}
 			m_base_coord_x += 8;
 		}
@@ -283,11 +284,11 @@ namespace pokemon
 		u8 tile = m_intro_nidorino_base_tile;
 		for (s32 i = 0; i < g_num_nidorino_tiles; ++i)
 		{
-			rex::gfx::OamEntry sprite = m_ctx.hw.oam_entry(i);
+			rex::gfx::OamEntry sprite = m_ctx.hw.lcd().oam_entry(i);
 			sprite.y = static_cast<u8>(sprite.y + m_base_coord_y);
 			sprite.x = static_cast<u8>(sprite.x + m_base_coord_x);
 			sprite.tile = tile++;
-			m_ctx.hw.write_oam_entry(i, sprite);
+			m_ctx.hw.lcd().write_oam_entry(i, sprite);
 		}
 	}
 

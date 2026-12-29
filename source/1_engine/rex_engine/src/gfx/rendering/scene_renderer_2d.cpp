@@ -30,7 +30,7 @@ namespace rex
 		}
 
 		SceneRenderer2D::SceneRenderer2D()
-			: m_lcd_frame(nullptr)
+			: m_lcd(nullptr)
 		{
 			// Everything is drawn at the Game Boy's native resolution
 			// The upscale pass upscales it to the back buffer afterwards
@@ -90,9 +90,9 @@ namespace rex
 			render_ctx->transition_buffer(m_palettes_cb.get(), ResourceState::VertexAndConstantBuffer);
 		}
 
-		void SceneRenderer2D::set_lcd_frame(const LcdFrame* frame)
+		void SceneRenderer2D::set_lcd(const Lcd* lcd)
 		{
-			m_lcd_frame = frame;
+			m_lcd = lcd;
 		}
 
 		void SceneRenderer2D::new_frame()
@@ -118,9 +118,9 @@ namespace rex
 			rex::gfx::ScissorRect rect = { 0, 0, render_target_width, render_target_height };
 			render_ctx->set_scissor_rect(rect);
 
-			if (m_lcd_frame)
+			if (m_lcd)
 			{
-				m_lcd_pass->render(render_ctx.get(), *m_lcd_frame);
+				m_lcd_pass->render(render_ctx.get(), *m_lcd);
 			}
 			else
 			{

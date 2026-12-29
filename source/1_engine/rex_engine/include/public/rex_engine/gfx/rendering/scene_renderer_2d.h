@@ -13,7 +13,7 @@
 #include "rex_engine/gfx/rendering/render_passes/upscale_pass.h"
 #include "rex_engine/gfx/rendering/render_passes/lcd_pass.h"
 #include "rex_engine/gfx/rendering/palettes.h"
-#include "rex_engine/gfx/rendering/lcd_frame.h"
+#include "rex_engine/gfx/rendering/lcd.h"
 
 #include "rex_engine/gfx/resources/depth_stencil_buffer.h"
 
@@ -46,10 +46,10 @@ namespace rex
 			// Set the colour palettes used by all passes
 			void set_palettes(const ScreenPalettes& palettes);
 
-			// Render a Game Boy frame directly from video memory, instead of the tilemap and sprite passes.
-			// The renderer reads the frame every time it renders, so changes to it show up without calling this again.
-			// The frame must stay alive until it's replaced or set to null
-			void set_lcd_frame(const LcdFrame* frame);
+			// Render what's on a Game Boy LCD, directly from its video memory, instead of the tilemap and sprite passes.
+			// The renderer reads the LCD every time it renders, so changes to it show up without calling this again.
+			// The LCD must stay alive until it's replaced or set to null
+			void set_lcd(const Lcd* lcd);
 
 		private:
 			void render_tilemap(RenderContext* renderCtx);
@@ -72,8 +72,8 @@ namespace rex
 			// Parameters of this renderer, passed to passes for shader logic
 			SceneRenderParams m_params;
 
-			// When set, the frame is drawn by the lcd pass
-			const LcdFrame* m_lcd_frame;
+			// When set, it's drawn by the lcd pass instead of the tilemap and sprite passes
+			const Lcd* m_lcd;
 		};
 
 		namespace scene_renderer

@@ -38,6 +38,7 @@ namespace pokemon
 	GameState CopyrightState::tick(s32 frameIdx)
 	{
 		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = hw.lcd();
 
 		switch (frameIdx)
 		{
@@ -49,7 +50,7 @@ namespace pokemon
 		case g_load_copyright_frame:
 		{
 			// LoadTextBoxTilePatterns
-			m_ctx.gfx.load_into_vram(hw, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/font/font_extra.png");
+			m_ctx.gfx.load_into_vram(lcd, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/font/font_extra.png");
 			load_copyright_tiles();
 			hw.transfer_bg_map();
 
@@ -77,8 +78,8 @@ namespace pokemon
 	void CopyrightState::load_copyright_tiles()
 	{
 		// LoadCopyrightTiles: copyright.2bpp and gamefreak_inc.2bpp are next to each other in ROM and copied together
-		s32 num_tiles = m_ctx.gfx.load_into_vram(m_ctx.hw, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/splash/copyright.png");
-		m_ctx.gfx.load_into_vram(m_ctx.hw, vram::vChars2 + tiles_to_bytes(0x60 + num_tiles), "Pokemon/gfx/title/gamefreak_inc.png");
+		s32 num_tiles = m_ctx.gfx.load_into_vram(m_ctx.hw.lcd(), vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/splash/copyright.png");
+		m_ctx.gfx.load_into_vram(m_ctx.hw.lcd(), vram::vChars2 + tiles_to_bytes(0x60 + num_tiles), "Pokemon/gfx/title/gamefreak_inc.png");
 
 		// hlcoord 2, 7 and PlaceString, "next" moves 2 rows down
 		for (s32 line = 0; line < 3; ++line)

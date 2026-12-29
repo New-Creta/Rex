@@ -11,7 +11,7 @@
 // A frame is drawn with 1 draw per range of scanlines that share the same registers.
 // A scissor rect limits each draw to its scanlines, the registers of the range are bound right before it's drawn.
 
-// Video memory is split into 2 views, one for each kind of data it holds. See Vram in lcd_frame.h
+// Video memory is split into 2 views, one for each kind of data it holds. See Vram in lcd.h
 
 // $8000-$97FF, 3 blocks of 128 tiles, 16 bytes per tile
 ByteAddressBuffer TileData : register(t0, RENDER_PASS_REGISTER_SPACE);
@@ -21,7 +21,7 @@ static const uint TILE_MAP_WIDTH = 32;
 static const uint TILE_MAP_SIZE = TILE_MAP_WIDTH * TILE_MAP_WIDTH;
 ByteAddressBuffer TileIds : register(t1, RENDER_PASS_REGISTER_SPACE);
 
-// $FE00-$FE9F, 40 entries of 4 bytes: Y, X, tile, attributes. Laid out like Oam in lcd_frame.h
+// $FE00-$FE9F, 40 entries of 4 bytes: Y, X, tile, attributes. Laid out like Oam in lcd.h
 static const uint NUM_OAM_ENTRIES = 40;
 static const uint NUM_BYTES_PER_OAM_ENTRY = 4;
 ByteAddressBuffer Oam : register(t2, RENDER_PASS_REGISTER_SPACE);

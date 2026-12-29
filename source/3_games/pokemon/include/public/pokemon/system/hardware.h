@@ -1,7 +1,7 @@
 #pragma once
 
 #include "rex_engine/engine/types.h"
-#include "rex_engine/gfx/rendering/lcd_frame.h"
+#include "rex_engine/gfx/rendering/lcd.h"
 
 #include "pokemon/constants/render_constants.h"
 
@@ -47,8 +47,6 @@ namespace pokemon
 		constexpr u16 vBGMap0 = 0x1800;
 		constexpr u16 vBGMap1 = 0x1C00;
 
-		// One past the last byte of tile data, the tile maps follow it
-		constexpr u16 g_tile_data_end = vBGMap0;
 		// One past the last byte of video memory
 		constexpr u16 g_vram_end = 0x2000;
 
@@ -92,23 +90,19 @@ namespace pokemon
 
 	// The Game Boy hardware the original game talks to, plus the screen's tile map the game builds the screen in.
 	//
-	// Video memory, OAM and the registers live directly in the LcdFrame that gets drawn, so there's only a single copy of them.
-	// Nothing outside of Hardware writes to the LcdFrame. Every write goes through Hardware, which forwards it to the LcdFrame:
-	// - tile data as a start and a size
-	// - tile ids into 1 of the 2 tile maps
-	// - OAM entries
-	// - the registers, including the scroll and window position
+	// Video memory, OAM, the registers and the Super Game Boy's attribute map live in the Lcd that gets drawn, so there's only a single copy of them.
+	// The game writes video memory, OAM and the attribute map through lcd(). The registers are changed with the functions in here.
 	// The renderer uploads all of it to the GPU every frame, so it doesn't matter how much of it the game writes.
 	//
 	// A frame goes as follows:
 	// 1) begin_frame(): drops the mid frame changes of rSCX made during the previous frame
 	// 2) game code:     writes registers, video memory, OAM and the screen's tile map
-	// 3) the renderer draws the LcdFrame
+	// 3) the renderer draws the Lcd, see LcdPass
 	//
 	// The original game can't write everything directly, because the LCD is drawing while the game code runs.
 	// It writes the scroll, the window position and the sprites to RAM first (hSCX, hSCY, hWY and wShadowOAM),
 	// and its VBlank handler copies them to the hardware once the LCD is done drawing (home/vblank.asm).
-	// Here the LcdFrame is only drawn after the game code of a frame is done, so the game can write to it directly
+	// Here the Lcd is only drawn after the game code of a frame is done, so the game can write to it directly
 	// and the frame that gets drawn holds everything the game code wrote that frame, without having to copy anything
 	class Hardware
 	{
@@ -153,41 +147,13 @@ namespace pokemon
 		void set_bg_map_transfer_dest(u16 dstOffsetInVram);
 
 		// ---------------------------------
-		// Memory access
+		// Screen tile map
 		// ---------------------------------
 		// The tile id at a tile coordinate of the screen in the screen's tile map, (0, 0) is the top left, 20x18 tiles in total.
 		// The screen's tile map holds tile ids, not tile data, transfer_bg_map copies it into a bg map in video memory.
 		// The tile ids are stored row by row, so the tile ids after the returned one continue along the row and wrap onto the next row.
 		// This is hlcoord/decoord/bccoord in the assembly code (macros/coords.asm), "coord" being a tile coordinate of the screen.
 		u8* screen_tile_id(s32 x, s32 y);
-		// OAM, the 40 sprites the LCD draws. Every entry index has to be 0-39.
-		// The original game edits a copy of it, wShadowOAM (wShadowOAMSpriteXX for a single entry), which OAM DMA copies into OAM during VBlank.
-		// Here OAM is changed directly, see the comment of Hardware
-		//
-		// An entry of OAM
-		const rex::gfx::OamEntry& oam_entry(s32 entryIdx) const;
-		// Overwrite an entry
-		void write_oam_entry(s32 entryIdx, const rex::gfx::OamEntry& entry);
-		// Change the Y of an entry, keeping the rest. Y 160 or more puts the sprite below the screen
-		void write_oam_entry_y(s32 entryIdx, u8 y);
-		// Change the X and Y of an entry, keeping its tile and attributes
-		void write_oam_entry_position(s32 entryIdx, u8 x, u8 y);
-		// Move an entry by a number of pixels. X and Y wrap around like the bytes they are in the original game
-		void move_oam_entry(s32 entryIdx, s32 dx, s32 dy);
-		// Copy a number of entries to another index, the source and destination are allowed to overlap
-		void copy_oam_entries(s32 dstEntryIdx, s32 srcEntryIdx, s32 count);
-
-		// Copy tile data into video memory. dstOffsetInVram is in bytes from the start of video memory and has to be within the tile data,
-		// 0x0000-0x17FF (vChars0, vChars1 and vChars2), see the vram namespace
-		void copy_tile_data(u16 dstOffsetInVram, const u8* src, s32 numBytes);
-		// Set tile data in video memory to a single value, dstOffsetInVram has to be within 0x0000-0x17FF. FillMemory in the original game
-		void fill_tile_data(u16 dstOffsetInVram, u8 value, s32 numBytes);
-		// Copy tile ids into the tile maps in video memory. dstOffsetInVram is in bytes from the start of video memory and has to be within the tile maps,
-		// 0x1800-0x1FFF (vBGMap0 and vBGMap1), see the vram namespace. Can run from vBGMap0 into vBGMap1
-		void copy_tile_ids(u16 dstOffsetInVram, const u8* tileIds, s32 count);
-		// Set tile ids in the tile maps to a single tile id, dstOffsetInVram has to be within 0x1800-0x1FFF. FillMemory in the original game
-		void fill_tile_ids(u16 dstOffsetInVram, u8 tileId, s32 count);
-
 		// AutoBgMapTransfer in the original game: copy the whole tile map the game builds the screen in (see screen_tile_id)
 		// into the bg map in video memory set with set_bg_map_transfer_dest. Video memory gets uploaded to the GPU at the end of the frame,
 		// so this is what makes changes to the tile map show up.
@@ -202,22 +168,13 @@ namespace pokemon
 		void write_scx_at_line(u8 line, u8 value);
 
 		// ---------------------------------
-		// Super Game Boy
-		// ---------------------------------
-		// Colour the frame with a Super Game Boy from now on
-		void enable_sgb();
-		// Set the palette of an 8x8 pixel area of the screen in the Super Game Boy's attribute map.
-		// x and y are not screen pixels, they count 8x8 pixel areas: x is 0-19 and y is 0-17, (0, 0) is the area at the top left of the screen.
-		// The area at (x, y) covers screen pixels (x * 8, y * 8) up to and including (x * 8 + 7, y * 8 + 7)
-		void set_sgb_attribute(s32 x, s32 y, u8 palette);
-
-		// ---------------------------------
 		// Frame
 		// ---------------------------------
 		// Call before running the game code of a frame. Drops the changes write_scx_at_line made to the previous frame
 		void begin_frame();
-		// The frame to hand to the renderer. Write to it through Hardware only
-		rex::gfx::LcdFrame* lcd();
+		// The LCD the renderer draws. Use this to change video memory, OAM and the Super Game Boy's attribute map.
+		// Offsets into video memory are in the vram namespace
+		rex::gfx::Lcd& lcd();
 
 		// ---------------------------------
 		// Home routines
@@ -227,9 +184,6 @@ namespace pokemon
 		// Pass TransferToLcd::no where the original clears with hAutoBGTransferEnabled turned off,
 		// to keep the old screen on the LCD while the next one is built
 		void clear_screen(TransferToLcd transferToLcd = TransferToLcd::yes);
-		void clear_sprites();
-		void hide_sprites();
-		void clear_vram();
 		// ClearBgMap: fill a tile map with spaces, dstOffsetInVram is vBGMap0 or vBGMap1
 		void clear_bg_map(u16 dstOffsetInVram);
 		void disable_lcd();
@@ -270,6 +224,6 @@ namespace pokemon
 		rsl::array<u8, constants::g_screen_area_in_tiles> m_tilemap_backup;
 		rsl::array<u8, constants::g_screen_area_in_tiles> m_tilemap_backup2;
 
-		rex::gfx::LcdFrame m_lcd;
+		rex::gfx::Lcd m_lcd;
 	};
 }

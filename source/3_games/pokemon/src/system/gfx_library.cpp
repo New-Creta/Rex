@@ -1,7 +1,5 @@
 #include "pokemon/system/gfx_library.h"
 
-#include "pokemon/system/hardware.h"
-
 #include "rex_engine/text_processing/json.h"
 
 namespace pokemon
@@ -42,10 +40,10 @@ namespace pokemon
 		return tiles;
 	}
 
-	s32 GfxLibrary::load_into_vram(Hardware& hw, u16 dstOffsetInVram, rsl::string_view path) const
+	s32 GfxLibrary::load_into_vram(rex::gfx::Lcd& lcd, u16 dstOffsetInVram, rsl::string_view path) const
 	{
 		rsl::vector<u8> tiles = load(path);
-		hw.copy_tile_data(dstOffsetInVram, tiles.data(), tiles.size());
+		lcd.write_tile_data(dstOffsetInVram, tiles.data(), tiles.size());
 		return tiles.size() / rex::gfx::lcd::g_num_bytes_per_tile;
 	}
 }
