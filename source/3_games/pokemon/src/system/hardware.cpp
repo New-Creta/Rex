@@ -39,17 +39,12 @@ namespace pokemon
 	}
 
 	Hardware::Hardware()
-		: m_hscx(0)
-		, m_hscy(0)
-		, m_hwy(0)
-		, m_bg_map_transfer_dest(vram::vBGMap0)
-		, m_oam_data()
+		: m_bg_map_transfer_dest(vram::vBGMap0)
 		, m_tilemap()
 		, m_tilemap_backup()
 		, m_tilemap_backup2()
 		, m_lcd()
 	{
-		m_oam_data.fill(rex::gfx::OamEntry{ 0, 0, 0, 0 });
 		m_tilemap.fill(0);
 		m_tilemap_backup.fill(0);
 		m_tilemap_backup2.fill(0);
@@ -65,27 +60,33 @@ namespace pokemon
 	}
 
 	// ---------------------------------
-	// HRAM used by the VBlank handler
+	// Scroll and window position
 	// ---------------------------------
 	void Hardware::set_bg_scroll_x(u8 scx)
 	{
-		m_hscx = scx;
+		rex::gfx::LcdRegisters registers = this->registers();
+		registers.scx = scx;
+		set_registers(registers);
 	}
 	void Hardware::set_bg_scroll_y(u8 scy)
 	{
-		m_hscy = scy;
+		rex::gfx::LcdRegisters registers = this->registers();
+		registers.scy = scy;
+		set_registers(registers);
 	}
 	void Hardware::scroll_bg_x(s32 dx)
 	{
-		m_hscx = static_cast<u8>(m_hscx + dx);
+		set_bg_scroll_x(static_cast<u8>(registers().scx + dx));
 	}
 	void Hardware::scroll_bg_y(s32 dy)
 	{
-		m_hscy = static_cast<u8>(m_hscy + dy);
+		set_bg_scroll_y(static_cast<u8>(registers().scy + dy));
 	}
 	void Hardware::set_window_y(u8 wy)
 	{
-		m_hwy = wy;
+		rex::gfx::LcdRegisters registers = this->registers();
+		registers.wy = wy;
+		set_registers(registers);
 	}
 	void Hardware::hide_window()
 	{
@@ -114,12 +115,12 @@ namespace pokemon
 	const rex::gfx::OamEntry& Hardware::oam_entry(s32 entryIdx) const
 	{
 		REX_ASSERT_X(entryIdx >= 0 && entryIdx < rex::gfx::lcd::g_num_oam_entries, "Entry {} doesn't exist in OAM", entryIdx);
-		return m_oam_data[entryIdx];
+		return m_lcd.memory().oam[entryIdx];
 	}
 	void Hardware::write_oam_entry(s32 entryIdx, const rex::gfx::OamEntry& entry)
 	{
 		REX_ASSERT_X(entryIdx >= 0 && entryIdx < rex::gfx::lcd::g_num_oam_entries, "Entry {} doesn't exist in OAM", entryIdx);
-		m_oam_data[entryIdx] = entry;
+		m_lcd.write_oam(entryIdx, &entry, 1);
 	}
 	void Hardware::write_oam_entry_y(s32 entryIdx, u8 y)
 	{
@@ -147,21 +148,9 @@ namespace pokemon
 		REX_ASSERT_X(count >= 0 && dstEntryIdx >= 0 && srcEntryIdx >= 0 && dstEntryIdx + count <= num_entries && srcEntryIdx + count <= num_entries,
 			"Copying {} OAM entries from entry {} to entry {} goes outside of OAM", count, srcEntryIdx, dstEntryIdx);
 
-		// Copy in the direction that doesn't overwrite source entries before they're copied
-		if (dstEntryIdx < srcEntryIdx)
-		{
-			for (s32 i = 0; i < count; ++i)
-			{
-				m_oam_data[dstEntryIdx + i] = m_oam_data[srcEntryIdx + i];
-			}
-		}
-		else
-		{
-			for (s32 i = count - 1; i >= 0; --i)
-			{
-				m_oam_data[dstEntryIdx + i] = m_oam_data[srcEntryIdx + i];
-			}
-		}
+		// The source and destination can overlap, so read from a copy (160 bytes) to not overwrite source entries before they're copied
+		const rex::gfx::Oam src_oam = m_lcd.memory().oam;
+		m_lcd.write_oam(dstEntryIdx, src_oam.data() + srcEntryIdx, count);
 	}
 
 	void Hardware::copy_tile_data(u16 dstOffsetInVram, const u8* src, s32 numBytes)
@@ -220,32 +209,9 @@ namespace pokemon
 		m_lcd.begin_frame();
 	}
 
-	void Hardware::end_frame()
-	{
-		// home/vblank.asm, in the same order as the original.
-		// The original's AutoBgMapTransfer isn't done here, the game calls transfer_bg_map itself
-		copy_scroll_registers();
-		copy_oam_data();
-	}
-
 	rex::gfx::LcdFrame* Hardware::lcd()
 	{
 		return &m_lcd;
-	}
-
-	void Hardware::copy_scroll_registers()
-	{
-		rex::gfx::LcdRegisters registers = this->registers();
-		registers.scx = m_hscx;
-		registers.scy = m_hscy;
-		registers.wy = m_hwy;
-		set_registers(registers);
-	}
-
-	void Hardware::copy_oam_data()
-	{
-		// Copies all 40 entries, like the original
-		m_lcd.write_oam(0, m_oam_data.data(), static_cast<s32>(m_oam_data.size()));
 	}
 
 	void Hardware::transfer_bg_map()
@@ -278,15 +244,17 @@ namespace pokemon
 
 	void Hardware::clear_sprites()
 	{
-		m_oam_data.fill(rex::gfx::OamEntry{ 0, 0, 0, 0 });
+		rex::gfx::Oam oam{};
+		oam.fill(rex::gfx::OamEntry{ 0, 0, 0, 0 });
+		m_lcd.write_oam(0, oam.data(), static_cast<s32>(oam.size()));
 	}
 
 	void Hardware::hide_sprites()
 	{
 		// Y 160 is below the screen
-		for (rex::gfx::OamEntry& sprite : m_oam_data)
+		for (s32 i = 0; i < rex::gfx::lcd::g_num_oam_entries; ++i)
 		{
-			sprite.y = 160;
+			write_oam_entry_y(i, 160);
 		}
 	}
 

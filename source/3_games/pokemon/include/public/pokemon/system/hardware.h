@@ -90,24 +90,26 @@ namespace pokemon
 	}
 	constexpr rex::gfx::LcdControl g_lcdc_default = default_lcd_control();
 
-	// The Game Boy hardware the original game talks to, plus the RAM the original game's vblank handler uses.
+	// The Game Boy hardware the original game talks to, plus the screen's tile map the game builds the screen in.
 	//
 	// Video memory, OAM and the registers live directly in the LcdFrame that gets drawn, so there's only a single copy of them.
 	// Nothing outside of Hardware writes to the LcdFrame. Every write goes through Hardware, which forwards it to the LcdFrame:
 	// - tile data as a start and a size
 	// - tile ids into 1 of the 2 tile maps
-	// - OAM during OAM DMA
+	// - OAM entries
+	// - the registers, including the scroll and window position
 	// The renderer uploads all of it to the GPU every frame, so it doesn't matter how much of it the game writes.
 	//
 	// A frame goes as follows:
 	// 1) begin_frame(): drops the mid frame changes of rSCX made during the previous frame
-	// 2) game code:     writes registers, video memory, the CPU's copy of OAM, the screen's tile map and hSCX/hSCY/hWY, exactly like the original game
-	// 3) end_frame():   the same work the original VBlank handler does (copy scroll registers, OAM DMA)
-	// 4) the renderer draws the LcdFrame
+	// 2) game code:     writes registers, video memory, OAM and the screen's tile map
+	// 3) the renderer draws the LcdFrame
 	//
-	// In the original game, VBlank runs right after the game code of a frame finishes (DelayFrame waits for it),
-	// and the LCD then draws what VBlank copied while the game code of the next frame runs.
-	// Running the VBlank work in end_frame does the same, the frame that gets drawn holds everything the game code wrote that frame
+	// The original game can't write everything directly, because the LCD is drawing while the game code runs.
+	// It writes the scroll, the window position and the sprites to RAM first (hSCX, hSCY, hWY and wShadowOAM),
+	// and its VBlank handler copies them to the hardware once the LCD is done drawing (home/vblank.asm).
+	// Here the LcdFrame is only drawn after the game code of a frame is done, so the game can write to it directly
+	// and the frame that gets drawn holds everything the game code wrote that frame, without having to copy anything
 	class Hardware
 	{
 	public:
@@ -119,14 +121,14 @@ namespace pokemon
 		// The LCD's registers, the ones the frame gets drawn with. LcdRegisters mentions the name the original game uses for each of them, eg. scx is rSCX
 		rex::gfx::LcdRegisters registers() const;
 		// Replace the LCD's registers. To change some of them: copy the current ones with registers(), change the copy and set it back.
-		// Other functions change registers as well (eg. gb_pal_normal), so don't call those in between or their changes get overwritten
+		// Other functions change registers as well (eg. gb_pal_normal and set_bg_scroll_x), so don't call those in between or their changes get overwritten
 		void set_registers(rex::gfx::LcdRegisters registers);
 
 		// ---------------------------------
-		// HRAM used by the VBlank handler
+		// Scroll and window position
 		// ---------------------------------
-		// The background scroll and window position for the next frame. The game sets these instead of rSCX, rSCY and rWY,
-		// end_frame() copies them into the registers, so the registers only change between frames and never while the LCD is drawing.
+		// These change the registers (rSCX, rSCY and rWY) directly.
+		// The original game sets hSCX, hSCY and hWY instead and its VBlank handler copies those into the registers, see the comment of Hardware
 		//
 		// Set the background scroll X, hSCX in the original game
 		void set_bg_scroll_x(u8 scx);
@@ -158,13 +160,11 @@ namespace pokemon
 		// The tile ids are stored row by row, so the tile ids after the returned one continue along the row and wrap onto the next row.
 		// This is hlcoord/decoord/bccoord in the assembly code (macros/coords.asm), "coord" being a tile coordinate of the screen.
 		u8* screen_tile_id(s32 x, s32 y);
-		// The CPU's copy of OAM, the sprites the game sets up for the next frame.
-		// In the original game this is wShadowOAM (wShadowOAMSpriteXX for a single entry).
-		// The game can't write to OAM directly while the LCD is drawing, so it edits this copy instead,
-		// end_frame() copies it into OAM like the original game's OAM DMA does.
-		// The copy can only be changed through the functions below, every entry index has to be 0-39.
+		// OAM, the 40 sprites the LCD draws. Every entry index has to be 0-39.
+		// The original game edits a copy of it, wShadowOAM (wShadowOAMSpriteXX for a single entry), which OAM DMA copies into OAM during VBlank.
+		// Here OAM is changed directly, see the comment of Hardware
 		//
-		// An entry of the CPU's copy of OAM
+		// An entry of OAM
 		const rex::gfx::OamEntry& oam_entry(s32 entryIdx) const;
 		// Overwrite an entry
 		void write_oam_entry(s32 entryIdx, const rex::gfx::OamEntry& entry);
@@ -216,10 +216,6 @@ namespace pokemon
 		// ---------------------------------
 		// Call before running the game code of a frame. Drops the changes write_scx_at_line made to the previous frame
 		void begin_frame();
-		// Call once the game code of a frame is done. Does the work of the original game's VBlank handler (home/vblank.asm):
-		// - copies the next frame's scroll and window position (hSCX, hSCY and hWY) into rSCX, rSCY and rWY
-		// - copies the CPU's copy of OAM into OAM (OAM DMA)
-		void end_frame();
 		// The frame to hand to the renderer. Write to it through Hardware only
 		rex::gfx::LcdFrame* lcd();
 
@@ -257,21 +253,8 @@ namespace pokemon
 		void draw_text_box_border(ScreenTileCoord topLeft, s32 height, s32 width);
 
 	private:
-		// The scroll and window position are the values the game wants for the next frame, VBlank copies them into the registers
-		void copy_scroll_registers();
-		// hDMARoutine: copy the CPU's copy of OAM into OAM
-		void copy_oam_data();
-
-	private:
-		// The scroll and window position for the next frame, hSCX, hSCY and hWY in the original game (ram/hram.asm). See set_bg_scroll_x
-		u8 m_hscx;
-		u8 m_hscy;
-		u8 m_hwy;
 		// The bg map transfer_bg_map copies the tile map into, hAutoBGTransferDest in the original game. See set_bg_map_transfer_dest
 		u16 m_bg_map_transfer_dest;
-
-		// The CPU's copy of OAM, wShadowOAM in the original game (ram/wram.asm). See oam_entry
-		rex::gfx::Oam m_oam_data;
 
 		// The screen's tile map, wTileMap in the original game (ram/wram.asm). 20x18 tile ids, row by row, see screen_tile_id.
 		// The game builds the screen in here, instead of writing the tile maps in video memory directly,

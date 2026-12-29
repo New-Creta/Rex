@@ -76,17 +76,16 @@ namespace pokemon
 		m_hw.set_bg_scroll_x(0);
 		m_hw.set_bg_scroll_y(0);
 		// The window is a second layer, drawn on top of the background. Nothing should show up in it yet, so start with it hidden.
-		// This only sets the position for the next frame (hWY), end_frame() copies it into the register (rWY)
+		//
+		// The window covers the screen from line wy down to the bottom. The screen's lines are 0-143, so hide_window puts it at line 144,
+		// right below the screen, and none of it is visible.
+		// The game hides and shows the window by moving it instead of turning it off and on, g_lcdc_default below keeps it turned on
 		m_hw.hide_window();
 
 		m_hw.clear_bg_map(vram::vBGMap0);
 		m_hw.clear_bg_map(vram::vBGMap1);
 
 		rex::gfx::LcdRegisters registers = m_hw.registers();
-		// The window covers the screen from line wy down to the bottom. The screen's lines are 0-143, so at 144 it starts right below the screen
-		// and none of it is visible. hide_window does the same for the frames after this, this hides it until the first end_frame().
-		// g_lcdc_default keeps the window turned on, the game hides and shows it by moving it instead of turning it off and on
-		registers.wy = 144;
 		// wx is the window's left edge plus 7, that's how the Game Boy's hardware works. So 7 lines the window up with the left edge of the screen.
 		// It has no effect while the window is hidden, but it means the game only has to change wy to show a window covering the full width
 		registers.wx = 7;
@@ -157,9 +156,6 @@ namespace pokemon
 
 			transition_to(next_state);
 		}
-
-		// VBlank: copy the scroll and window position and the sprites the game code set up this frame to the LCD
-		m_hw.end_frame();
 	}
 
 	void GameSession::transition_to(GameState nextState)
