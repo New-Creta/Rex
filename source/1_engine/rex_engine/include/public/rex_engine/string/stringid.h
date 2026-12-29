@@ -12,43 +12,41 @@
 
 namespace rex
 {
-  /**
-   * The process of generating a standalone StringID object lacks a hash collision check,
-   *   which implies that in extremely rare scenarios, different strings may exist with the same hash value.
-   *
-   * With CRC-32, which generates a 32-bit hash value, the theoretical probability of a collision occurring randomly is approximately 1 in 4.3 billion.
-   * However, the likelihood can vary based on the data being hashed.
-   *
-   * If issues arise when using StringIDs, one possible explanation could be a hash collision.
-   *
-   * Hash collisions can only be prevented through the utilization of runtime generated StringIDs,
-   *   which is achieved by employing the "rex::store_sid" function.
-   *
-   * The hash and everything that only needs the hash (eg. comparisons) lives in the base class.
-   * This class adds the string.
-   */
+  // The process of generating a standalone StringID object lacks a hash collision check,
+  //   which implies that in extremely rare scenarios, different strings may exist with the same hash value.
+  //
+  // With CRC-32, which generates a 32-bit hash value, the theoretical probability of a collision occurring randomly is approximately 1 in 4.3 billion.
+  // However, the likelihood can vary based on the data being hashed.
+  //
+  // If issues arise when using StringIDs, one possible explanation could be a hash collision.
+  //
+  // Hash collisions can only be prevented through the utilization of runtime generated StringIDs,
+  //   which is achieved by employing the "rex::store_sid" function.
+  //
+  // The hash and everything that only needs the hash (eg. comparisons) lives in the base class.
+  // This class adds the string.
   class StringID : public StringHash
   {
   public:
     //-------------------------------------------------------------------------
-    /**
-     * Create an invalid StringID.
-     */
+    //
+    // Create an invalid StringID.
+    //
     static constexpr StringID create_invalid()
     {
       return StringID{};
     }
 
     //-------------------------------------------------------------------------
-    /**
-     * Create a string id object and store it in the string pool
-     */
+    // 
+    // Create a string id object and store it in the string pool
+    // 
     static StringID create(rsl::string_view string);
 
     //-------------------------------------------------------------------------
-    /**
-     * Create an None StringID.
-     */
+    // 
+    // Create an None StringID.
+    // 
     constexpr StringID()
       : StringHash()
       , m_string("Invalid StringID")
@@ -56,12 +54,12 @@ namespace rex
     }
 
     //-------------------------------------------------------------------------
-    /**
-     * Create a runtime generated StringID.
-     * Users are not expected to call this directly,
-     * instead call the static "create" function which
-     * which will create a string id and intern it in the string pool
-     */
+    // 
+    // Create a runtime generated StringID.
+    // Users are not expected to call this directly,
+    // instead call the static "create" function which
+    // which will create a string id and intern it in the string pool
+    // 
     constexpr StringID(rsl::hash_result entryID, rsl::string_view str)
       : StringHash(entryID)
       , m_string(str)
