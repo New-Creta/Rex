@@ -1,9 +1,9 @@
 #pragma once
 
 #include "rex_engine/gfx/rendering/render_pass.h"
-#include "rex_engine/gfx/rendering/quad.h"
 
 #include "rex_engine/gfx/resources/constant_buffer.h"
+#include "rex_engine/gfx/resources/static_mesh.h"
 
 #include "rex_std/memory.h"
 
@@ -40,7 +40,7 @@ namespace rex
 
 		private:
 			// Covers the entire destination
-			rsl::unique_ptr<Quad> m_quad;
+			rsl::unique_ptr<StaticMesh> m_screen_quad;
 
 			// Holds the rect on the destination the source is drawn to
 			rsl::unique_ptr<rex::gfx::ConstantBuffer> m_metadata_cb;

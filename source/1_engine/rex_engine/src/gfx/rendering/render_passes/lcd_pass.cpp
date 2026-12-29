@@ -5,6 +5,7 @@
 #include "rex_engine/gfx/system/render_context.h"
 
 #include "rex_engine/gfx/core/gpu_alignment.h"
+#include "rex_engine/gfx/primitives/quad.h"
 #include "rex_engine/memory/pointer_math.h"
 
 #include "rex_engine/filesystem/path.h"
@@ -19,8 +20,8 @@ namespace rex
 	{
 		namespace
 		{
-			// The vertex format of the quad, the input layout and lcd.hlsl's vertex shader input must match it
-			constexpr QuadVertexFormat g_quad_vertex_format = QuadVertexFormat::PositionUv;
+			// The vertex format of the screen quad, used for both its vertices and the input layout. lcd.hlsl's vertex shader input must match it
+			constexpr QuadVertexFormat g_screen_quad_vertex_format = QuadVertexFormat::Position2DUv;
 
 			// Layout must match the LcdMetaData cbuffer in lcd.hlsl
 			struct LcdMetaData
@@ -109,10 +110,38 @@ namespace rex
 				gpu.scx = registers.scx;
 				gpu.wy = registers.wy;
 				gpu.wx = registers.wx;
-				gpu.bgp = registers.bgp.to_byte();
-				gpu.obp0 = registers.obp0.to_byte();
-				gpu.obp1 = registers.obp1.to_byte();
+				gpu.bgp = registers.bg_palette.to_byte();
+				gpu.obp0 = registers.obj_palette0.to_byte();
+				gpu.obp1 = registers.obj_palette1.to_byte();
 				return gpu;
+			}
+
+			// Split a frame up into ranges of scanlines, starting a new range wherever scx changes.
+			// The ranges go from top to bottom, the first one starts at the top of the screen.
+			// They're allocated with the single frame allocator, so they can't be kept around after rendering
+			temp_vector<LcdLineRange> split_into_line_ranges(const LcdFrame& frame)
+			{
+				temp_vector<LcdLineRange> line_ranges;
+
+				// The single frame allocator doesn't free anything until the end of the frame,
+				// so growing the vector would leave its old buffers behind. Allocate enough for every range up front
+				line_ranges.reserve(1 + frame.num_scx_overrides());
+				line_ranges.push_back(LcdLineRange{ 0, frame.registers() });
+
+				for (s32 i = 0; i < frame.num_scx_overrides(); ++i)
+				{
+					const LcdScxWrite& write = frame.scx_override(i);
+
+					// Every scanline has at most 1 write, so only a write at the top of the screen shares its scanline with a range, the first one.
+					// It replaces the scx the frame starts with
+					if (write.line > 0)
+					{
+						line_ranges.push_back(LcdLineRange{ write.line, frame.registers() });
+					}
+					line_ranges.back().registers.scx = write.scx;
+				}
+
+				return line_ranges;
 			}
 		}
 
@@ -122,41 +151,41 @@ namespace rex
 		{
 			REX_ASSERT_X(m_render_target != nullptr, "No render target provided for render pass");
 
-			auto render_ctx = gal::instance()->new_render_ctx(nullptr, "Initialize LCD Pass");
-			m_screen_quad = rsl::make_unique<Quad>(render_ctx.get(), g_quad_vertex_format);
+			// Clip space goes from -1 to 1, so a quad of 2x2 covers the entire render target
+			m_screen_quad = rsl::make_unique<StaticMesh>(mesh_factory::create_quad(2.0f, 2.0f, g_screen_quad_vertex_format));
 			init_gpu_memory();
 		}
 
 		void LcdPass::render(RenderContext* renderCtx, const LcdFrame& frame)
 		{
+			const temp_vector<LcdLineRange> line_ranges = split_into_line_ranges(frame);
+
 			// Everything is uploaded every frame, even if it didn't change. It's less than 9KB for a typical frame
 			// and it can't grow with the game, so tracking changes isn't worth it. See the comment of LcdPass for the full reasoning
 			upload_memory(renderCtx, frame);
-			upload_registers(renderCtx, frame);
+			upload_registers(renderCtx, line_ranges);
 			upload_metadata(renderCtx, frame);
 
 			// The GPU memory is read as constant buffers and as byte address buffers in the same draw
 			renderCtx->transition_buffer(m_gpu_memory.get(), ResourceState::VertexAndConstantBuffer | ResourceState::PixelShaderResource);
 
 			bind_to(renderCtx);
-			m_screen_quad->bind_to(renderCtx);
+			renderCtx->set_vertex_buffer(m_screen_quad->vb());
+			renderCtx->set_index_buffer(m_screen_quad->ib());
 
 			// Like the LCD, draw the screen top to bottom, setting the registers before every range of scanlines
-			const s32 num_ranges = frame.num_line_ranges();
-			for (s32 i = 0; i < num_ranges; ++i)
+			// While the LCD is off it doesn't draw anything, so the screen keeps the colour the render target was cleared to
+			if (frame.registers().lcdc.lcd_enable)
 			{
-				// While the LCD is off it doesn't draw anything, so its scanlines keep the colour the render target was cleared to
-				if (!frame.line_range(i).registers.lcdc.lcd_enable)
+				for (s32 i = 0; i < line_ranges.size(); ++i)
 				{
-					continue;
+					const s32 first_line = line_ranges[i].first_line;
+					const s32 end_line = i + 1 < line_ranges.size()
+						? line_ranges[i + 1].first_line
+						: lcd::g_screen_height_px;
+
+					draw_line_range(renderCtx, i, first_line, end_line);
 				}
-
-				const s32 first_line = frame.line_range(i).first_line;
-				const s32 end_line = i + 1 < num_ranges
-					? frame.line_range(i + 1).first_line
-					: lcd::g_screen_height_px;
-
-				draw_line_range(renderCtx, i, first_line, end_line);
 			}
 
 			// Leave the scissor rect covering the entire render target, for whoever draws next
@@ -177,7 +206,7 @@ namespace rex
 			desc.pso_desc.shader_pipeline.vs = shader_lib::instance()->load(rex::path::join(engine_shaders, "lcd.hlsl"), ShaderType::Vertex);
 			desc.pso_desc.shader_pipeline.ps = shader_lib::instance()->load(rex::path::join(engine_shaders, "lcd.hlsl"), ShaderType::Pixel);
 
-			desc.pso_desc.input_layout = Quad::input_layout(g_quad_vertex_format);
+			desc.pso_desc.input_layout = quad_input_layout(g_screen_quad_vertex_format);
 
 			return desc;
 		}
@@ -209,12 +238,12 @@ namespace rex
 			renderCtx->update_buffer(m_gpu_memory.get(), &frame.memory(), g_memory_size, g_memory_offset);
 		}
 
-		void LcdPass::upload_registers(RenderContext* renderCtx, const LcdFrame& frame)
+		void LcdPass::upload_registers(RenderContext* renderCtx, const temp_vector<LcdLineRange>& lineRanges)
 		{
 			// There's 1 slot per range of scanlines, the slot of a range is bound right before it's drawn
-			for (s32 i = 0; i < frame.num_line_ranges(); ++i)
+			for (s32 i = 0; i < lineRanges.size(); ++i)
 			{
-				const LcdRegistersGpu gpu_registers = to_gpu(frame.line_range(i).registers);
+				const LcdRegistersGpu gpu_registers = to_gpu(lineRanges[i].registers);
 				renderCtx->update_buffer(m_gpu_memory.get(), &gpu_registers, sizeof(gpu_registers), g_registers_offset + i * g_registers_slot_size);
 			}
 		}
@@ -241,7 +270,7 @@ namespace rex
 			const u64 registers_address = m_gpu_memory->gpu_address() + g_registers_offset + static_cast<u64>(registersSlot) * g_registers_slot_size;
 			renderCtx->bind_constant_buffer(slot("LcdRegisters"), registers_address);
 
-			m_screen_quad->draw(renderCtx);
+			renderCtx->draw_indexed(m_screen_quad->ib()->count(), 0, 0, 0);
 		}
 	}
 }

@@ -9,14 +9,17 @@ namespace rex
 		LcdFrame::LcdFrame()
 			: m_memory()
 			, m_sgb_enabled(false)
-			, m_line_ranges()
-			, m_num_line_ranges(1)
+			, m_registers()
+			, m_scx_writes()
+			, m_num_scx_writes(0)
 		{
 			// All of the memory is made up of plain bytes
 			rsl::memset(&m_memory, 0, sizeof(m_memory));
+		}
 
-			// A single range covering the entire screen, with the LCD turned off
-			m_line_ranges[0] = LcdLineRange{ 0, LcdRegisters{} };
+		void LcdFrame::begin_frame()
+		{
+			m_num_scx_writes = 0;
 		}
 
 		void LcdFrame::write_tile_data(s32 offset, const u8* data, s32 size)
@@ -67,23 +70,53 @@ namespace rex
 			m_memory.sgb_attributes[areaIdx] = palette;
 		}
 
-		void LcdFrame::set_sgb_enabled(bool enabled)
+		void LcdFrame::enable_sgb()
 		{
-			m_sgb_enabled = enabled;
+			m_sgb_enabled = true;
+		}
+		void LcdFrame::disable_sgb()
+		{
+			m_sgb_enabled = false;
 		}
 
-		void LcdFrame::set_line_ranges(const LcdLineRange* ranges, s32 count)
+		void LcdFrame::set_registers(LcdRegisters registers)
 		{
-			REX_ASSERT_X(count > 0 && count <= lcd::g_screen_height_px, "A frame needs between 1 and {} ranges of scanlines, got {}", lcd::g_screen_height_px, count);
-			REX_ASSERT_X(ranges[0].first_line == 0, "The first range of scanlines has to start at the top of the screen");
+			m_registers = registers;
+		}
 
-			for (s32 i = 0; i < count; ++i)
+		void LcdFrame::write_scx_at_line(s32 line, u8 scx)
+		{
+			REX_ASSERT_X(line >= 0 && line < lcd::g_screen_height_px, "scx written at scanline {}, which is outside of the screen", line);
+
+			const auto begin = m_scx_writes.begin();
+			const auto end = begin + m_num_scx_writes;
+
+			// Walk back from the end, past every entry further down the screen.
+			// The new entry belongs at insert_it, right after the last entry that's at this line or above it
+			// we cannot start moving elements here already as it's possible the line in question is already in the array
+			// meaning we should override existing entries rather than adding a new one
+			auto insert_it = end;
+			while (insert_it != begin && (insert_it - 1)->line > line)
 			{
-				REX_ASSERT_X(i == 0 || ranges[i].first_line > ranges[i - 1].first_line, "Ranges of scanlines need to be in increasing order");
-				REX_ASSERT_X(ranges[i].first_line < lcd::g_screen_height_px, "Range of scanlines starts below the screen");
-				m_line_ranges[i] = ranges[i];
+				--insert_it;
 			}
-			m_num_line_ranges = count;
+
+			// The line already has an entry, the new value replaces it.
+			// This keeps it at 1 entry per scanline, so they always fit in the array
+			if (insert_it != begin && (insert_it - 1)->line == line)
+			{
+				(insert_it - 1)->scx = scx;
+				return;
+			}
+
+			// Make room by moving the entries further down the screen 1 place, starting with the last one
+			for (auto it = end; it != insert_it; --it)
+			{
+				*it = *(it - 1);
+			}
+
+			*insert_it = LcdScxWrite{ static_cast<u8>(line), scx };
+			++m_num_scx_writes;
 		}
 
 		const LcdMemory& LcdFrame::memory() const
@@ -94,14 +127,18 @@ namespace rex
 		{
 			return m_sgb_enabled;
 		}
-		s32 LcdFrame::num_line_ranges() const
+		LcdRegisters LcdFrame::registers() const
 		{
-			return m_num_line_ranges;
+			return m_registers;
 		}
-		const LcdLineRange& LcdFrame::line_range(s32 idx) const
+		s32 LcdFrame::num_scx_overrides() const
 		{
-			REX_ASSERT_X(idx >= 0 && idx < m_num_line_ranges, "Range of scanlines {} doesn't exist", idx);
-			return m_line_ranges[idx];
+			return m_num_scx_writes;
+		}
+		const LcdScxWrite& LcdFrame::scx_override(s32 idx) const
+		{
+			REX_ASSERT_X(idx >= 0 && idx < m_num_scx_writes, "Write {} to scx doesn't exist", idx);
+			return m_scx_writes[idx];
 		}
 	}
 }

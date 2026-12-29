@@ -112,9 +112,11 @@ namespace pokemon
 				// The Super Game Boy colours of the scene, and the normal shades for the background and both sprite palettes
 				m_ctx.palettes.run(SetPal::NidorinoIntro);
 				const PaletteRegister palette = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-				hw.registers().rBGP = palette;
-				hw.registers().rOBP0 = palette;
-				hw.registers().rOBP1 = palette;
+				rex::gfx::LcdRegisters registers = hw.registers();
+				registers.bg_palette = palette;
+				registers.obj_palette0 = palette;
+				registers.obj_palette1 = palette;
+				hw.set_registers(registers);
 				// Start unscrolled: Gengar (columns 13-19, pixels 104-159) is at the right of the screen
 				hw.set_bg_scroll_x(0);
 				// Gengar in its first pose
@@ -235,7 +237,9 @@ namespace pokemon
 				hw.clear_sprites();
 				// Undo what the black borders state changed: the background is drawn from vBGMap0 again,
 				// the window from vBGMap1 and the window is turned back on. The title screen relies on this
-				hw.registers().rLCDC = g_lcdc_default;
+				rex::gfx::LcdRegisters registers = hw.registers();
+				registers.lcdc = g_lcdc_default;
+				hw.set_registers(registers);
 			});
 	}
 
@@ -358,9 +362,11 @@ namespace pokemon
 		{
 			m_program.add_instant([this, &palettes]()
 				{
-					m_ctx.hw.registers().rBGP = palettes[0];
-					m_ctx.hw.registers().rOBP0 = palettes[1];
-					m_ctx.hw.registers().rOBP1 = palettes[2];
+					rex::gfx::LcdRegisters registers = m_ctx.hw.registers();
+					registers.bg_palette = palettes[0];
+					registers.obj_palette0 = palettes[1];
+					registers.obj_palette1 = palettes[2];
+					m_ctx.hw.set_registers(registers);
 				});
 			m_program.add_delay_frames(8);
 		}

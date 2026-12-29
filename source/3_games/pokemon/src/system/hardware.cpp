@@ -39,8 +39,7 @@ namespace pokemon
 	}
 
 	Hardware::Hardware()
-		: m_registers()
-		, m_hscx(0)
+		: m_hscx(0)
 		, m_hscy(0)
 		, m_hwy(0)
 		, m_bg_map_transfer_dest(vram::vBGMap0)
@@ -49,24 +48,20 @@ namespace pokemon
 		, m_tilemap_backup()
 		, m_tilemap_backup2()
 		, m_lcd()
-		, m_raster_writes()
 	{
 		m_oam_data.fill(rex::gfx::OamEntry{ 0, 0, 0, 0 });
 		m_tilemap.fill(0);
 		m_tilemap_backup.fill(0);
 		m_tilemap_backup2.fill(0);
-
-		// The LcdFrame starts out with all of its memory cleared, only its registers need setting
-		end_frame();
 	}
 
-	Hardware::Registers& Hardware::registers()
+	rex::gfx::LcdRegisters Hardware::registers() const
 	{
-		return m_registers;
+		return m_lcd.registers();
 	}
-	const Hardware::Registers& Hardware::registers() const
+	void Hardware::set_registers(rex::gfx::LcdRegisters registers)
 	{
-		return m_registers;
+		m_lcd.set_registers(registers);
 	}
 
 	// ---------------------------------
@@ -200,8 +195,7 @@ namespace pokemon
 
 	void Hardware::write_scx_at_line(u8 line, u8 value)
 	{
-		m_raster_writes.push_back(RasterWrite{ line, value });
-		m_registers.rSCX = value;
+		m_lcd.write_scx_at_line(line, value);
 	}
 
 	// ---------------------------------
@@ -209,7 +203,7 @@ namespace pokemon
 	// ---------------------------------
 	void Hardware::enable_sgb()
 	{
-		m_lcd.set_sgb_enabled(true);
+		m_lcd.enable_sgb();
 	}
 
 	void Hardware::set_sgb_attribute(s32 x, s32 y, u8 palette)
@@ -221,15 +215,17 @@ namespace pokemon
 	// ---------------------------------
 	// Frame
 	// ---------------------------------
+	void Hardware::begin_frame()
+	{
+		m_lcd.begin_frame();
+	}
+
 	void Hardware::end_frame()
 	{
 		// home/vblank.asm, in the same order as the original.
 		// The original's AutoBgMapTransfer isn't done here, the game calls transfer_bg_map itself
 		copy_scroll_registers();
 		copy_oam_data();
-
-		set_line_ranges();
-		m_raster_writes.clear();
 	}
 
 	rex::gfx::LcdFrame* Hardware::lcd()
@@ -237,63 +233,19 @@ namespace pokemon
 		return &m_lcd;
 	}
 
-	rex::gfx::LcdRegisters Hardware::lcd_registers() const
-	{
-		const Registers& r = m_registers;
-		return rex::gfx::LcdRegisters{ r.rLCDC, r.rSCY, r.rSCX, r.rWY, r.rWX, r.rBGP, r.rOBP0, r.rOBP1 };
-	}
-
 	void Hardware::copy_scroll_registers()
 	{
-		m_registers.rSCX = m_hscx;
-		m_registers.rSCY = m_hscy;
-		m_registers.rWY = m_hwy;
+		rex::gfx::LcdRegisters registers = this->registers();
+		registers.scx = m_hscx;
+		registers.scy = m_hscy;
+		registers.wy = m_hwy;
+		set_registers(registers);
 	}
 
 	void Hardware::copy_oam_data()
 	{
 		// Copies all 40 entries, like the original
 		m_lcd.write_oam(0, m_oam_data.data(), static_cast<s32>(m_oam_data.size()));
-	}
-
-	void Hardware::set_line_ranges()
-	{
-		using rex::gfx::LcdLineRange;
-		using rex::gfx::LcdRegisters;
-
-		// The frame starts with the registers as they are now, rSCX holding the value just copied from hSCX (m_hscx)
-		const LcdRegisters frame_registers = lcd_registers();
-
-		rsl::array<LcdLineRange, rex::gfx::lcd::g_screen_height_px> ranges;
-		s32 num_ranges = 0;
-		ranges[num_ranges++] = LcdLineRange{ 0, frame_registers };
-
-		// A write to rSCX made in the middle of the frame starts a new range of scanlines, from its scanline onwards
-		for (const RasterWrite& write : m_raster_writes)
-		{
-			LcdLineRange& last = ranges[num_ranges - 1];
-			REX_ASSERT_X(write.line < rex::gfx::lcd::g_screen_height_px, "rSCX written at scanline {}, which is below the screen", write.line);
-			REX_ASSERT_X(write.line >= last.first_line, "rSCX written at scanline {}, after it was already written at scanline {}", write.line, last.first_line);
-
-			LcdRegisters write_registers = last.registers;
-			write_registers.scx = write.scx;
-
-			if (write_registers == last.registers)
-			{
-				// Writing the value it already has doesn't change how the scanlines are drawn
-				continue;
-			}
-			if (write.line == last.first_line)
-			{
-				// Written again before the LCD reached the scanline, only the last write counts
-				last.registers = write_registers;
-				continue;
-			}
-
-			ranges[num_ranges++] = LcdLineRange{ write.line, write_registers };
-		}
-
-		m_lcd.set_line_ranges(ranges.data(), num_ranges);
 	}
 
 	void Hardware::transfer_bg_map()
@@ -352,36 +304,46 @@ namespace pokemon
 
 	void Hardware::disable_lcd()
 	{
-		m_registers.rLCDC.lcd_enable = false;
+		rex::gfx::LcdRegisters registers = this->registers();
+		registers.lcdc.lcd_enable = false;
+		set_registers(registers);
 	}
 
 	void Hardware::enable_lcd()
 	{
-		m_registers.rLCDC.lcd_enable = true;
+		rex::gfx::LcdRegisters registers = this->registers();
+		registers.lcdc.lcd_enable = true;
+		set_registers(registers);
 	}
 
 	void Hardware::gb_pal_normal()
 	{
 		using rex::gfx::PaletteRegister;
-		m_registers.rBGP = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-		m_registers.rOBP0 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_light, constants::g_shade_white, constants::g_shade_white);
+		rex::gfx::LcdRegisters registers = this->registers();
+		registers.bg_palette = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
+		registers.obj_palette0 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_light, constants::g_shade_white, constants::g_shade_white);
+		set_registers(registers);
 	}
 
 	void Hardware::gb_pal_white_out()
 	{
 		using rex::gfx::PaletteRegister;
-		m_registers.rBGP = PaletteRegister::from_shades(constants::g_shade_white, constants::g_shade_white, constants::g_shade_white, constants::g_shade_white);
-		m_registers.rOBP0 = m_registers.rBGP;
-		m_registers.rOBP1 = m_registers.rBGP;
+		rex::gfx::LcdRegisters registers = this->registers();
+		registers.bg_palette = PaletteRegister::from_shades(constants::g_shade_white, constants::g_shade_white, constants::g_shade_white, constants::g_shade_white);
+		registers.obj_palette0 = registers.bg_palette;
+		registers.obj_palette1 = registers.bg_palette;
+		set_registers(registers);
 	}
 
 	void Hardware::load_gb_pal()
 	{
 		// FadePal4, home/fade.asm
 		using rex::gfx::PaletteRegister;
-		m_registers.rBGP = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-		m_registers.rOBP0 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_light, constants::g_shade_white, constants::g_shade_white);
-		m_registers.rOBP1 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_white, constants::g_shade_white);
+		rex::gfx::LcdRegisters registers = this->registers();
+		registers.bg_palette = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
+		registers.obj_palette0 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_light, constants::g_shade_white, constants::g_shade_white);
+		registers.obj_palette1 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_white, constants::g_shade_white);
+		set_registers(registers);
 	}
 
 	void Hardware::save_screen_tiles_to_buffer1()

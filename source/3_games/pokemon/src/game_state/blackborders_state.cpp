@@ -37,8 +37,11 @@ namespace pokemon
 			intro_draw_black_bars();
 			load_intro_graphics();
 			hw.enable_lcd();
-			hw.registers().rLCDC.window_enable = false;
-			hw.registers().rLCDC.bg_tile_map_1 = true;
+
+			rex::gfx::LcdRegisters registers = hw.registers();
+			registers.lcdc.window_enable = false;
+			registers.lcdc.bg_tile_map_1 = true;
+			hw.set_registers(registers);
 		}
 
 		if (frameIdx == g_black_borders_finished_frame)

@@ -265,7 +265,9 @@ namespace pokemon
 				// so what shows up is the bottom half through the window, with the empty background above it
 				hw.gb_pal_normal();
 				// Sprites (the player character) get the normal shades, %11100100 in the original
-				hw.registers().rOBP0 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
+				rex::gfx::LcdRegisters registers = hw.registers();
+				registers.obj_palette0 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
+				hw.set_registers(registers);
 			});
 
 		// Step: make pokemon logo bounce up and down.

@@ -7,7 +7,6 @@
 
 #include "rex_std/array.h"
 #include "rex_std/string_view.h"
-#include "rex_std/vector.h"
 #include "rex_std/bonus/math/point.h"
 #include "rex_std/bonus/utility/yes_no.h"
 
@@ -92,22 +91,19 @@ namespace pokemon
 	constexpr rex::gfx::LcdControl g_lcdc_default = default_lcd_control();
 
 	// The Game Boy hardware the original game talks to, plus the RAM the original game's vblank handler uses.
-	// Register names match the original game (constants/hardware_constants.asm, ram/hram.asm) so code ported from the original reads the same.
 	//
-	// Video memory and OAM live directly in the LcdFrame that gets drawn, so there's only a single copy of them.
+	// Video memory, OAM and the registers live directly in the LcdFrame that gets drawn, so there's only a single copy of them.
 	// Nothing outside of Hardware writes to the LcdFrame. Every write goes through Hardware, which forwards it to the LcdFrame:
 	// - tile data as a start and a size
 	// - tile ids into 1 of the 2 tile maps
 	// - OAM during OAM DMA
 	// The renderer uploads all of it to the GPU every frame, so it doesn't matter how much of it the game writes.
-	// The registers stay on the CPU. At the end of a frame they're handed to the LcdFrame, split up into ranges of scanlines
-	// when the game changed them in the middle of the frame. Every range gets drawn with its own registers.
 	//
 	// A frame goes as follows:
-	// 1) game code:   writes registers, video memory, the CPU's copy of OAM, the screen's tile map and hSCX/hSCY/hWY, exactly like the original game
-	// 2) end_frame(): the same work the original VBlank handler does (copy scroll registers, OAM DMA),
-	//                 then hands the registers to the LcdFrame, including mid frame changes
-	// 3) the renderer draws the LcdFrame
+	// 1) begin_frame(): drops the mid frame changes of rSCX made during the previous frame
+	// 2) game code:     writes registers, video memory, the CPU's copy of OAM, the screen's tile map and hSCX/hSCY/hWY, exactly like the original game
+	// 3) end_frame():   the same work the original VBlank handler does (copy scroll registers, OAM DMA)
+	// 4) the renderer draws the LcdFrame
 	//
 	// In the original game, VBlank runs right after the game code of a frame finishes (DelayFrame waits for it),
 	// and the LCD then draws what VBlank copied while the game code of the next frame runs.
@@ -115,36 +111,16 @@ namespace pokemon
 	class Hardware
 	{
 	public:
+		Hardware();
+
 		// ---------------------------------
 		// Hardware registers
 		// ---------------------------------
-		// The LCD registers the original game writes. Their names match the original game (constants/hardware_constants.asm)
-		struct Registers
-		{
-			// What the LCD draws and where it reads its data from, see LcdControl
-			rex::gfx::LcdControl rLCDC;
-			// Background scroll Y: the row of the 256x256 pixel background tile map that's shown at the top of the screen. Wraps around
-			u8 rSCY;
-			// Background scroll X: the column of the 256x256 pixel background tile map that's shown at the left of the screen. Wraps around.
-			// Writing it in the middle of a frame only affects the scanlines below, see write_scx_at_line
-			u8 rSCX;
-			// Window Y: the screen row the top of the window is at. The window covers the screen from here to the bottom, 144 or more hides it
-			u8 rWY;
-			// Window X + 7: the screen column the left of the window is at, plus 7. 7 puts the window at the left edge of the screen, 167 or more hides it
-			u8 rWX;
-			// The shades of the background and window's colour indices, see PaletteRegister
-			rex::gfx::PaletteRegister rBGP;
-			// The shades of the colour indices of sprites using sprite palette 0
-			rex::gfx::PaletteRegister rOBP0;
-			// The shades of the colour indices of sprites using sprite palette 1
-			rex::gfx::PaletteRegister rOBP1;
-		};
-
-		Hardware();
-
-		// The hardware registers, the game writes these directly like the original game does
-		Registers& registers();
-		const Registers& registers() const;
+		// The LCD's registers, the ones the frame gets drawn with. LcdRegisters mentions the name the original game uses for each of them, eg. scx is rSCX
+		rex::gfx::LcdRegisters registers() const;
+		// Replace the LCD's registers. To change some of them: copy the current ones with registers(), change the copy and set it back.
+		// Other functions change registers as well (eg. gb_pal_normal), so don't call those in between or their changes get overwritten
+		void set_registers(rex::gfx::LcdRegisters registers);
 
 		// ---------------------------------
 		// HRAM used by the VBlank handler
@@ -221,7 +197,8 @@ namespace pokemon
 		void transfer_bg_map();
 
 		// Change rSCX starting at a scanline, the same as waiting for rLY and then writing rSCX.
-		// Only affects the current frame
+		// The value is used up to the next scanline with a change, or the bottom of the screen. Only affects the current frame.
+		// The changes can be made in any order, changing the same scanline again replaces its previous value
 		void write_scx_at_line(u8 line, u8 value);
 
 		// ---------------------------------
@@ -237,10 +214,11 @@ namespace pokemon
 		// ---------------------------------
 		// Frame
 		// ---------------------------------
+		// Call before running the game code of a frame. Drops the changes write_scx_at_line made to the previous frame
+		void begin_frame();
 		// Call once the game code of a frame is done. Does the work of the original game's VBlank handler (home/vblank.asm):
 		// - copies the next frame's scroll and window position (hSCX, hSCY and hWY) into rSCX, rSCY and rWY
 		// - copies the CPU's copy of OAM into OAM (OAM DMA)
-		// and then hands the registers to the LcdFrame, split up into ranges of scanlines when rSCX was changed in the middle of the frame
 		void end_frame();
 		// The frame to hand to the renderer. Write to it through Hardware only
 		rex::gfx::LcdFrame* lcd();
@@ -283,21 +261,8 @@ namespace pokemon
 		void copy_scroll_registers();
 		// hDMARoutine: copy the CPU's copy of OAM into OAM
 		void copy_oam_data();
-		// Hand the registers to the LcdFrame, one range of scanlines per mid frame change of rSCX
-		void set_line_ranges();
-		// The registers as they are right now, in the form the LcdFrame takes them
-		rex::gfx::LcdRegisters lcd_registers() const;
 
 	private:
-		struct RasterWrite
-		{
-			u8 line;
-			u8 scx;
-		};
-
-		// The hardware registers, see Registers
-		Registers m_registers;
-
 		// The scroll and window position for the next frame, hSCX, hSCY and hWY in the original game (ram/hram.asm). See set_bg_scroll_x
 		u8 m_hscx;
 		u8 m_hscy;
@@ -323,6 +288,5 @@ namespace pokemon
 		rsl::array<u8, constants::g_screen_area_in_tiles> m_tilemap_backup2;
 
 		rex::gfx::LcdFrame m_lcd;
-		rsl::vector<RasterWrite> m_raster_writes;
 	};
 }

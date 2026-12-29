@@ -16,8 +16,8 @@ namespace rex
 		// All of it gets uploaded to the GPU every frame, whether it changed or not. See LcdPass for why.
 		//
 		// The registers never live on the GPU as memory. They're set right before a draw, the same way the LCD reads them while drawing.
-		// A game can change a register in the middle of a frame (eg. scroll only part of the screen),
-		// so a frame is drawn as 1 or more ranges of scanlines, each range with its own registers.
+		// There's a single set of registers for the entire frame. A game can change scx in the middle of a frame (eg. to scroll only part of the screen),
+		// which gets stored separately, as the scanline it was changed at and its new value.
 
 		namespace lcd
 		{
@@ -223,41 +223,35 @@ namespace rex
 		}
 
 		// The registers the LCD reads while drawing.
-		// These stay on the CPU, they're handed to the shader for every draw
+		// These stay on the CPU, they're handed to the shader for every draw.
+		// The name of every register in the original games' code is mentioned first
 		struct LcdRegisters
 		{
-			LcdControl lcdc;      // rLCDC
-			u8 scy;               // rSCY
-			u8 scx;               // rSCX
-			u8 wy;                // rWY
-			u8 wx;                // rWX
-			PaletteRegister bgp;  // rBGP
-			PaletteRegister obp0; // rOBP0
-			PaletteRegister obp1; // rOBP1
+			// rLCDC: what the LCD draws and where it reads its data from, see LcdControl
+			LcdControl lcdc;
+			// rSCY, background scroll Y: the row of the 256x256 pixel background tile map that's shown at the top of the screen. Wraps around
+			u8 scy;
+			// rSCX, background scroll X: the column of the 256x256 pixel background tile map that's shown at the left of the screen. Wraps around.
+			// This is the value the frame starts with, use LcdFrame::write_scx_at_line to change it for the scanlines further down
+			u8 scx;
+			// rWY, window Y: the screen row the top of the window is at. The window covers the screen from here to the bottom, 144 or more hides it
+			u8 wy;
+			// rWX, window X + 7: the screen column the left of the window is at, plus 7. 7 puts the window at the left edge of the screen, 167 or more hides it
+			u8 wx;
+			// rBGP: the shades of the background and window's colour indices, see PaletteRegister
+			PaletteRegister bg_palette;
+			// rOBP0: the shades of the colour indices of sprites using sprite palette 0
+			PaletteRegister obj_palette0;
+			// rOBP1: the shades of the colour indices of sprites using sprite palette 1
+			PaletteRegister obj_palette1;
 		};
 
-		inline bool operator==(const LcdRegisters& lhs, const LcdRegisters& rhs)
+		// A change of scx in the middle of a frame.
+		// The new value is used from this scanline down to the next change, or the bottom of the screen
+		struct LcdScxWrite
 		{
-			return lhs.lcdc == rhs.lcdc
-				&& lhs.scy == rhs.scy
-				&& lhs.scx == rhs.scx
-				&& lhs.wy == rhs.wy
-				&& lhs.wx == rhs.wx
-				&& lhs.bgp == rhs.bgp
-				&& lhs.obp0 == rhs.obp0
-				&& lhs.obp1 == rhs.obp1;
-		}
-		inline bool operator!=(const LcdRegisters& lhs, const LcdRegisters& rhs)
-		{
-			return !(lhs == rhs);
-		}
-
-		// A range of scanlines drawn with the same registers.
-		// It starts at first_line and runs until the first line of the next range, or the bottom of the screen
-		struct LcdLineRange
-		{
-			s32 first_line;
-			LcdRegisters registers;
+			u8 line;
+			u8 scx;
 		};
 
 		// ---------------------------------
@@ -292,6 +286,12 @@ namespace rex
 		public:
 			LcdFrame();
 
+			// Call before writing a new frame. Memory and registers keep their contents,
+			// only the changes write_scx_at_line made to the previous frame are dropped.
+			// This isn't done once a frame is drawn, because the same frame gets drawn multiple times
+			// if the display refreshes faster than the game runs
+			void begin_frame();
+
 			// ---------------------------------
 			// Writing
 			// ---------------------------------
@@ -308,9 +308,17 @@ namespace rex
 			// Set the palette of an 8x8 pixel area of the screen in the Super Game Boy's attribute map
 			void write_sgb_attribute(s32 areaIdx, u8 palette);
 			// Colour the frame with a Super Game Boy, using the attribute map
-			void set_sgb_enabled(bool enabled);
-			// Set the registers of the next frame. The first range has to start at scanline 0, the others in increasing order
-			void set_line_ranges(const LcdLineRange* ranges, s32 count);
+			void enable_sgb();
+			void disable_sgb();
+			// Replace the registers, they keep their values between frames.
+			// To change some of them: copy the current ones with registers(), change the copy and set it back.
+			// This is the only function that changes the registers, so a breakpoint in here catches every change
+			void set_registers(LcdRegisters registers);
+			// Change scx from a scanline downwards, up to the next scanline with a change or the bottom of the screen.
+			// This only affects the current frame and doesn't change the scx in the registers.
+			// The changes can be made in any order. Changing the same scanline again replaces its previous value,
+			// changes made to other scanlines earlier in the frame stay
+			void write_scx_at_line(s32 line, u8 scx);
 
 			// ---------------------------------
 			// Reading
@@ -318,15 +326,20 @@ namespace rex
 			// Video memory, OAM and the Super Game Boy's attribute map
 			const LcdMemory& memory() const;
 			bool is_sgb_enabled() const;
-			s32 num_line_ranges() const;
-			const LcdLineRange& line_range(s32 idx) const;
+			// The registers the frame starts with at the top of the screen. Use set_registers to change them
+			LcdRegisters registers() const;
+			// The changes of scx in the middle of the frame, from top to bottom. There's at most 1 per scanline
+			s32 num_scx_overrides() const;
+			const LcdScxWrite& scx_override(s32 idx) const;
 
 		private:
 			LcdMemory m_memory;
-			bool m_sgb_enabled;
+			LcdRegisters m_registers;
 
-			rsl::array<LcdLineRange, lcd::g_screen_height_px> m_line_ranges;
-			s32 m_num_line_ranges;
+			rsl::array<LcdScxWrite, lcd::g_screen_height_px> m_scx_writes;
+			s32 m_num_scx_writes;
+			
+			bool m_sgb_enabled;
 		};
 	}
 }

@@ -2,10 +2,12 @@
 
 #include "rex_engine/gfx/rendering/render_pass.h"
 #include "rex_engine/gfx/rendering/lcd_frame.h"
-#include "rex_engine/gfx/rendering/quad.h"
 
 #include "rex_engine/gfx/resources/gpu_buffer.h"
+#include "rex_engine/gfx/resources/static_mesh.h"
 #include "rex_engine/gfx/system/resource_view.h"
+
+#include "rex_engine/memory/memory_types.h"
 
 #include "rex_std/memory.h"
 
@@ -19,10 +21,19 @@ namespace rex
 			RenderTargetBase* render_target;
 		};
 
+		// A range of scanlines drawn with the same registers.
+		// It starts at first_line and runs until the first line of the next range, or the bottom of the screen
+		struct LcdLineRange
+		{
+			s32 first_line;
+			LcdRegisters registers;
+		};
+
 		// Draws a full Game Boy frame (background, window and sprites) from an LcdFrame.
 		// The pixel shader decodes video memory, OAM and the Super Game Boy's attribute map the same way the LCD would.
-		// The registers are set right before every draw. A frame is drawn with 1 draw per range of scanlines,
-		// each draw limited to its scanlines with a scissor rect.
+		// The registers are set right before every draw. A frame uses as many draw calls as there are register changes.
+		// Meaning if no register changes happen, a frame is drawn with a single draw. However if a scx change is done throughout
+		// the frame, the draw will be split, always limited with scissor rects.
 		//
 		// Everything is uploaded every frame, even if nothing changed. This is on purpose:
 		// - The amount of data is fixed by the Game Boy's hardware, it doesn't grow with the game. A bigger map or more characters
@@ -58,7 +69,7 @@ namespace rex
 			// Upload video memory, OAM and the attribute map
 			void upload_memory(RenderContext* renderCtx, const LcdFrame& frame);
 			// Upload the registers of every range of scanlines
-			void upload_registers(RenderContext* renderCtx, const LcdFrame& frame);
+			void upload_registers(RenderContext* renderCtx, const temp_vector<LcdLineRange>& lineRanges);
 			// Upload the data that's the same for the whole frame
 			void upload_metadata(RenderContext* renderCtx, const LcdFrame& frame);
 
@@ -67,7 +78,7 @@ namespace rex
 
 		private:
 			// A single quad covering the entire render target
-			rsl::unique_ptr<Quad> m_screen_quad;
+			rsl::unique_ptr<StaticMesh> m_screen_quad;
 
 			// All of the pass's data on the GPU: the registers, the metadata, video memory, OAM and the attribute map. See the layout in lcd_pass.cpp
 			rsl::unique_ptr<GpuBuffer> m_gpu_memory;

@@ -5,6 +5,7 @@
 
 #include "rex_engine/gfx/core/viewport.h"
 #include "rex_engine/gfx/core/scissor_rect.h"
+#include "rex_engine/gfx/primitives/quad.h"
 
 #include "rex_engine/filesystem/path.h"
 
@@ -16,8 +17,8 @@ namespace rex
 	{
 		namespace
 		{
-			// The vertex format of the quad, the input layout and upscale_pass.hlsl's vertex shader input must match it
-			constexpr QuadVertexFormat g_upscale_quad_vertex_format = QuadVertexFormat::Position;
+			// The vertex format of the screen quad, used for both its vertices and the input layout. upscale_pass.hlsl's vertex shader input must match it
+			constexpr QuadVertexFormat g_upscale_quad_vertex_format = QuadVertexFormat::Position2D;
 		}
 
 		// Every constant buffer takes up 256 bytes anyway
@@ -62,8 +63,9 @@ namespace rex
 
 			renderCtx->transition_buffer(m_src_render_target_texture, ResourceState::PixelShaderResource);
 
-			m_quad->bind_to(renderCtx);
-			m_quad->draw(renderCtx);
+			renderCtx->set_vertex_buffer(m_screen_quad->vb());
+			renderCtx->set_index_buffer(m_screen_quad->ib());
+			renderCtx->draw_indexed(m_screen_quad->ib()->count(), 0, 0, 0);
 		}
 
 		RenderPassDesc UpscalePass::create_desc(const UpscalePassCreationInfo& creationInfo) const
@@ -81,16 +83,15 @@ namespace rex
 			desc.pso_desc.shader_pipeline.vs = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "upscale_pass.hlsl"), rex::gfx::ShaderType::Vertex);
 			desc.pso_desc.shader_pipeline.ps = rex::gfx::shader_lib::instance()->load(rex::path::join(engine_shaders, "upscale_pass.hlsl"), rex::gfx::ShaderType::Pixel);
 
-			desc.pso_desc.input_layout = Quad::input_layout(g_upscale_quad_vertex_format);
+			desc.pso_desc.input_layout = quad_input_layout(g_upscale_quad_vertex_format);
 
 			return desc;
 		}
 
 		void UpscalePass::init(const UpscalePassCreationInfo& creationInfo)
 		{
-			auto render_ctx = rex::gfx::gal::instance()->new_render_ctx();
-
-			m_quad = rsl::make_unique<Quad>(render_ctx.get(), g_upscale_quad_vertex_format);
+			// Clip space goes from -1 to 1, so a quad of 2x2 covers the entire destination
+			m_screen_quad = rsl::make_unique<StaticMesh>(mesh_factory::create_quad(2.0f, 2.0f, g_upscale_quad_vertex_format));
 			init_shader_params(creationInfo);
 		}
 
