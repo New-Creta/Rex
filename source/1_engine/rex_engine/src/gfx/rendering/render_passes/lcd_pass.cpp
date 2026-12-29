@@ -58,16 +58,19 @@ namespace rex
 			//
 			//     0 - 36863: LcdRegisters, 1 slot of 256 bytes per scanline (the most ranges of scanlines a frame can have)
 			// 36864 - 37119: LcdMetaData
-			// 37120 - 45311: Vram (8192 bytes)
+			// 37120 - 43263: TileData (6144 bytes, 384 tiles)
+			// 43264 - 45311: TileIds (2048 bytes, 2 tile maps)
 			// 45312 - 45471: Oam (160 bytes)
 			// 45472 - 45831: SgbAttributes (360 bytes, 1 per 8x8 pixel area of the screen)
 			constexpr s32 g_registers_offset = 0;
 			constexpr s32 g_registers_size = g_registers_slot_size * lcd::g_screen_height_px;
 			constexpr s32 g_metadata_offset = align(g_registers_offset + g_registers_size, g_constant_buffer_alignment);
 			constexpr s32 g_metadata_size = align(static_cast<s32>(sizeof(LcdMetaData)), g_constant_buffer_alignment);
-			constexpr s32 g_vram_offset = align(g_metadata_offset + g_metadata_size, g_byte_address_view_alignment);
-			constexpr s32 g_vram_size = align(static_cast<s32>(sizeof(Vram)), g_byte_address_element_size);
-			constexpr s32 g_oam_offset = align(g_vram_offset + g_vram_size, g_byte_address_view_alignment);
+			constexpr s32 g_tile_data_offset = align(g_metadata_offset + g_metadata_size, g_byte_address_view_alignment);
+			constexpr s32 g_tile_data_size = align(static_cast<s32>(sizeof(Vram::tile_blocks)), g_byte_address_element_size);
+			constexpr s32 g_tile_ids_offset = align(g_tile_data_offset + g_tile_data_size, g_byte_address_view_alignment);
+			constexpr s32 g_tile_ids_size = align(static_cast<s32>(sizeof(Vram::tile_maps)), g_byte_address_element_size);
+			constexpr s32 g_oam_offset = align(g_tile_ids_offset + g_tile_ids_size, g_byte_address_view_alignment);
 			constexpr s32 g_oam_size = align(static_cast<s32>(sizeof(Oam)), g_byte_address_element_size);
 			constexpr s32 g_sgb_attributes_offset = align(g_oam_offset + g_oam_size, g_byte_address_view_alignment);
 			constexpr s32 g_sgb_attributes_size = align(static_cast<s32>(sizeof(SgbAttributeMap)), g_byte_address_element_size);
@@ -75,13 +78,11 @@ namespace rex
 
 			// The layout in the comment above
 			static_assert(g_metadata_offset == 36864, "The layout of the GPU memory changed: invalid metadata offset. Update the comment above");
-			static_assert(g_vram_offset == 37120, "The layout of the GPU memory changed: invalid vram offset. Update the comment above");
+			static_assert(g_tile_data_offset == 37120, "The layout of the GPU memory changed: invalid tile data offset. Update the comment above");
+			static_assert(g_tile_ids_offset == 43264, "The layout of the GPU memory changed: invalid tile ids offset. Update the comment above");
 			static_assert(g_oam_offset == 45312, "The layout of the GPU memory changed: invalid oam offset. Update the comment above");
 			static_assert(g_sgb_attributes_offset == 45472, "The layout of the GPU memory changed: invalid sgb attributes offset. Update the comment above");
 			static_assert(g_gpu_memory_size == 45832, "The layout of the GPU memory changed: invalid gpu memory size. Update the comment above");
-
-			// Where the tile maps start in video memory, in bytes from $8000
-			constexpr s32 g_tile_maps_offset = lcd::g_num_vram_tiles * lcd::g_num_bytes_per_tile;
 
 			LcdRegistersGpu to_gpu(const LcdRegisters& registers)
 			{
@@ -110,7 +111,7 @@ namespace rex
 
 			auto render_ctx = gal::instance()->new_render_ctx(nullptr, "Initialize LCD Pass");
 			m_screen_quad = rsl::make_unique<Quad>(render_ctx.get(), g_quad_vertex_format);
-			init_gpu_memory(render_ctx.get());
+			init_gpu_memory();
 		}
 
 		void LcdPass::render(RenderContext* renderCtx, LcdFrame& frame)
@@ -178,12 +179,15 @@ namespace rex
 			return desc;
 		}
 
-		void LcdPass::init_gpu_memory(RenderContext* /*renderCtx*/)
+		void LcdPass::init_gpu_memory()
 		{
 			m_gpu_memory = gal::instance()->create_gpu_buffer(g_gpu_memory_size, "LCD Memory");
 
-			m_vram_view = gal::instance()->create_byte_address_view(m_gpu_memory.get(), g_vram_offset, g_vram_size);
-			set("Vram", m_vram_view.get());
+			m_tile_data_view = gal::instance()->create_byte_address_view(m_gpu_memory.get(), g_tile_data_offset, g_tile_data_size);
+			set("TileData", m_tile_data_view.get());
+
+			m_tile_ids_view = gal::instance()->create_byte_address_view(m_gpu_memory.get(), g_tile_ids_offset, g_tile_ids_size);
+			set("TileIds", m_tile_ids_view.get());
 
 			m_oam_view = gal::instance()->create_byte_address_view(m_gpu_memory.get(), g_oam_offset, g_oam_size);
 			set("Oam", m_oam_view.get());
@@ -200,26 +204,28 @@ namespace rex
 		void LcdPass::upload_memory(RenderContext* renderCtx, const LcdFrame& frame)
 		{
 			const LcdFrameChanges& changes = frame.changes();
-			const u8* vram = reinterpret_cast<const u8*>(&frame.vram());
 
 			// Tiles, uploaded as a start tile and a number of tiles
+			const u8* tile_data = reinterpret_cast<const u8*>(&frame.vram().tile_blocks);
 			for (LcdChangedRange tiles = changes.next_changed_tiles(); tiles.count > 0; tiles = changes.next_changed_tiles(tiles.first + tiles.count))
 			{
 				const s32 offset = tiles.first * lcd::g_num_bytes_per_tile;
-				renderCtx->update_buffer(m_gpu_memory.get(), vram + offset, tiles.count * lcd::g_num_bytes_per_tile, g_vram_offset + offset);
+				renderCtx->update_buffer(m_gpu_memory.get(), tile_data + offset, tiles.count * lcd::g_num_bytes_per_tile, g_tile_data_offset + offset);
 			}
 
 			// Tile maps, uploaded row by row, only the columns that changed
 			// This way a redrawn column only uploads the 2 tiles of every row it touches, instead of every tile in between
 			for (s32 map_idx = 0; map_idx < lcd::g_num_bg_maps; ++map_idx)
 			{
+				const u8* tile_ids = frame.vram().tile_maps[map_idx].tile_ids.data();
+				const s32 map_offset = g_tile_ids_offset + map_idx * lcd::g_bg_map_size;
 				for (s32 row = 0; row < lcd::g_bg_map_height; ++row)
 				{
 					const LcdChangedRange columns = changes.changed_tile_ids(map_idx, row);
 					if (columns.count > 0)
 					{
-						const s32 offset = g_tile_maps_offset + map_idx * lcd::g_bg_map_size + row * lcd::g_bg_map_width + columns.first;
-						renderCtx->update_buffer(m_gpu_memory.get(), vram + offset, columns.count, g_vram_offset + offset);
+						const s32 offset = row * lcd::g_bg_map_width + columns.first;
+						renderCtx->update_buffer(m_gpu_memory.get(), tile_ids + offset, columns.count, map_offset + offset);
 					}
 				}
 			}

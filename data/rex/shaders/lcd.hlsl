@@ -11,21 +11,23 @@
 // A frame is drawn with 1 draw per range of scanlines that share the same registers.
 // A scissor rect limits each draw to its scanlines, the registers of the range are bound right before it's drawn.
 
-// $8000-$9FFF, laid out like Vram in lcd_frame.h
-//    0 - 6143: 3 blocks of 128 tiles, 16 bytes per tile
-// 6144 - 8191: 2 tile maps of 32x32 tile ids, 1 byte per tile id
-static const uint TILE_MAPS_OFFSET = 384 * NUM_BYTES_PER_TILE; // $9800
+// Video memory is split into 2 views, one for each kind of data it holds. See Vram in lcd_frame.h
+
+// $8000-$97FF, 3 blocks of 128 tiles, 16 bytes per tile
+ByteAddressBuffer TileData : register(t0, RENDER_PASS_REGISTER_SPACE);
+
+// $9800-$9FFF, 2 tile maps of 32x32 tile ids, 1 byte per tile id
 static const uint TILE_MAP_WIDTH = 32;
 static const uint TILE_MAP_SIZE = TILE_MAP_WIDTH * TILE_MAP_WIDTH;
-ByteAddressBuffer Vram : register(t0, RENDER_PASS_REGISTER_SPACE);
+ByteAddressBuffer TileIds : register(t1, RENDER_PASS_REGISTER_SPACE);
 
 // $FE00-$FE9F, 40 entries of 4 bytes: Y, X, tile, attributes. Laid out like Oam in lcd_frame.h
 static const uint NUM_OAM_ENTRIES = 40;
 static const uint NUM_BYTES_PER_OAM_ENTRY = 4;
-ByteAddressBuffer Oam : register(t1, RENDER_PASS_REGISTER_SPACE);
+ByteAddressBuffer Oam : register(t2, RENDER_PASS_REGISTER_SPACE);
 
 // A Super Game Boy palette (0-3) for every 8x8 pixel area of the screen, 1 byte per area, row by row
-ByteAddressBuffer SgbAttributes : register(t2, RENDER_PASS_REGISTER_SPACE);
+ByteAddressBuffer SgbAttributes : register(t3, RENDER_PASS_REGISTER_SPACE);
 
 // The same for the entire frame
 // Layout must match LcdMetaData in lcd_pass.cpp
@@ -105,10 +107,10 @@ VertexOut VSMain(VertexIn vin)
 // PIXEL SHADER
 // =========================================
 
-// Convert a tile id from a tile map into an index into video memory
+// Convert a tile id from a tile map into the index of its tile in the tile data
 // With LCDC bit 4 set, tile ids 0-255 map onto $8000-$8FFF (vChars0 and vChars1)
 // Otherwise tile ids 0-127 map onto $9000-$97FF (vChars2) and 128-255 onto $8800-$8FFF (vChars1)
-uint bg_tile_id_to_vram_idx(uint tileId)
+uint bg_tile_id_to_tile_idx(uint tileId)
 {
   bool unsigned_addressing = (rLCDC & LCDC_TILE_DATA_8000) != 0;
   return (unsigned_addressing || tileId >= 128) ? tileId : 256 + tileId;
@@ -121,20 +123,19 @@ uint tile_map_color_index(uint mapIdx, uint2 mapCoord)
   // eg. pixel { 21, 10 } -> column 2, row 1
   uint2 tile_coord = mapCoord / TILE_SIZE_PX;
 
-  // Find where the id of that tile is stored in video memory. Every tile id is 1 byte, so counting tile ids is counting bytes:
-  //   TILE_MAPS_OFFSET              skip the tile data, the tile maps come right after it
+  // Find where the id of that tile is stored. Every tile id is 1 byte, so counting tile ids is counting bytes:
   //   mapIdx * TILE_MAP_SIZE        skip the first tile map if we need the second one
   //   tile_coord.y * TILE_MAP_WIDTH skip the rows above the tile, the tile ids are stored row by row
   //   tile_coord.x                  skip the tiles to the left of it in its own row
-  // eg. column 2, row 1 of the second tile map -> 6144 + 1 * 1024 + 1 * 32 + 2 == 7202
-  uint tile_id_offset = TILE_MAPS_OFFSET + mapIdx * TILE_MAP_SIZE + tile_coord.y * TILE_MAP_WIDTH + tile_coord.x;
-  uint tile_id = load_byte(Vram, tile_id_offset);
+  // eg. column 2, row 1 of the second tile map -> 1 * 1024 + 1 * 32 + 2 == 1058
+  uint tile_id_offset = mapIdx * TILE_MAP_SIZE + tile_coord.y * TILE_MAP_WIDTH + tile_coord.x;
+  uint tile_id = load_byte(TileIds, tile_id_offset);
 
   // The division above dropped the remainder, which is how far the pixel is into its tile (0-7).
   // That's the pixel of the tile we need to draw
   // eg. pixel { 21, 10 } -> pixel { 5, 2 } of the tile
   uint2 pixel_in_tile = mapCoord % TILE_SIZE_PX;
-  return load_color_index(Vram, bg_tile_id_to_vram_idx(tile_id), pixel_in_tile);
+  return load_color_index(TileData, bg_tile_id_to_tile_idx(tile_id), pixel_in_tile);
 }
 
 // The Super Game Boy palette (0-3) of the 8x8 pixel area of the screen a pixel is in.
@@ -255,8 +256,8 @@ float4 PSMain(VertexOut pin) : SV_Target
       }
 
       // Colour index 0 is transparent for sprites
-      // Sprites always use $8000-$8FFF, so the tile is the index into video memory
-      uint color_idx = load_color_index(Vram, tile, uint2(x, y));
+      // Sprites always use $8000-$8FFF, so the tile id is the index into the tile data
+      uint color_idx = load_color_index(TileData, tile, uint2(x, y));
       if (color_idx == 0)
       {
         continue;
