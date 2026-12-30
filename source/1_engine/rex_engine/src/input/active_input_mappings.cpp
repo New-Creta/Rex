@@ -1,6 +1,7 @@
 #include "rex_engine/input/active_input_mappings.h"
 
 #include "rex_engine/assets/input_mapping.h"
+#include "rex_engine/diagnostics/log.h"
 #include "rex_engine/input/key_state.h"
 
 #include "rex_engine/event_system/events/input/key_down.h"
@@ -10,6 +11,8 @@
 
 namespace rex
 {
+	DEFINE_LOG_CATEGORY(LogActiveInputMappings);
+
 	ActiveInputMappings::ActiveInputMappings()
 		: m_mappings()
 		, m_key_down_subscription(event_system::instance()->subscribe<KeyDown>([this](const KeyDown& ev) { on_key_down(ev); }))
@@ -24,38 +27,83 @@ namespace rex
 		event_system::instance()->remove_subscription(m_key_up_subscription);
 	}
 
-	void ActiveInputMappings::add(InputMapping* mapping)
+	void ActiveInputMappings::add(rsl::string_view name, InputMapping* mapping)
 	{
-		if (mapping == nullptr || is_active(mapping))
+		if (mapping == nullptr)
 		{
 			return;
 		}
 
-		m_mappings.push_back(mapping);
+		const DebugStringID name_id = DebugStringID::create(name);
+		for (const ActiveMapping& active_mapping : m_mappings)
+		{
+			// Removed while input is being handled, so its name can be used again
+			if (active_mapping.mapping == nullptr)
+			{
+				continue;
+			}
+
+			const bool has_same_name = active_mapping.name == name_id;
+			const bool has_same_mapping = active_mapping.mapping == mapping;
+			if (has_same_name && has_same_mapping)
+			{
+				return;
+			}
+			if (has_same_name)
+			{
+				REX_ERROR(LogActiveInputMappings, "Cannot add input mapping '{}', another mapping is already active under that name", name);
+				return;
+			}
+			if (has_same_mapping)
+			{
+				REX_ERROR(LogActiveInputMappings, "Cannot add input mapping '{}', it's already active under the name '{}'", name, active_mapping.name);
+				return;
+			}
+		}
+
+		m_mappings.push_back(ActiveMapping{ name_id, mapping });
 	}
 
-	void ActiveInputMappings::remove(InputMapping* mapping)
+	void ActiveInputMappings::remove(rsl::string_view name)
 	{
-		auto it = rsl::find(m_mappings.begin(), m_mappings.end(), mapping);
-		if (it == m_mappings.end())
+		const DebugStringID name_id = DebugStringID::create(name);
+		for (s32 idx = 0; idx < static_cast<s32>(m_mappings.size()); ++idx)
+		{
+			// The name can also be found on a mapping that's already removed while input is being handled
+			if (m_mappings[idx].mapping != nullptr && m_mappings[idx].name == name_id)
+			{
+				remove_at(idx);
+				return;
+			}
+		}
+	}
+
+	void ActiveInputMappings::remove(const InputMapping* mapping)
+	{
+		if (mapping == nullptr)
 		{
 			return;
 		}
 
-		// Erasing while input is handled would shift the mappings that still need to receive it
-		if (m_is_dispatching)
+		for (s32 idx = 0; idx < static_cast<s32>(m_mappings.size()); ++idx)
 		{
-			*it = nullptr;
-		}
-		else
-		{
-			m_mappings.erase(it);
+			if (m_mappings[idx].mapping == mapping)
+			{
+				remove_at(idx);
+				return;
+			}
 		}
 	}
 
 	bool ActiveInputMappings::is_active(const InputMapping* mapping) const
 	{
-		return mapping != nullptr && rsl::find(m_mappings.cbegin(), m_mappings.cend(), mapping) != m_mappings.cend();
+		if (mapping == nullptr)
+		{
+			return false;
+		}
+
+		auto it = rsl::find_if(m_mappings.cbegin(), m_mappings.cend(), [mapping](const ActiveMapping& activeMapping) { return activeMapping.mapping == mapping; });
+		return it != m_mappings.cend();
 	}
 
 	void ActiveInputMappings::on_key_down(const KeyDown& ev)
@@ -111,7 +159,7 @@ namespace rex
 		// An index stays valid, as new mappings are always added at the end
 		for (s32 idx = 0; idx < numMappings; ++idx)
 		{
-			InputMapping* mapping = m_mappings[idx];
+			InputMapping* mapping = m_mappings[idx].mapping;
 			if (mapping != nullptr)
 			{
 				mapping->handle_input(keyState);
@@ -119,9 +167,24 @@ namespace rex
 		}
 	}
 
+	void ActiveInputMappings::remove_at(s32 idx)
+	{
+		// Erasing while input is handled would shift the mappings that still need to receive it
+		if (m_is_dispatching)
+		{
+			m_mappings[idx].mapping = nullptr;
+		}
+		else
+		{
+			m_mappings.erase(m_mappings.begin() + idx);
+		}
+	}
+
 	void ActiveInputMappings::remove_inactive_mappings()
 	{
-		m_mappings.erase(rsl::remove(m_mappings.begin(), m_mappings.end(), nullptr), m_mappings.end());
+		m_mappings.erase(
+			rsl::remove_if(m_mappings.begin(), m_mappings.end(), [](const ActiveMapping& activeMapping) { return activeMapping.mapping == nullptr; }),
+			m_mappings.end());
 	}
 
 	namespace active_input_mappings

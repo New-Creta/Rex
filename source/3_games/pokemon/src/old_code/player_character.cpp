@@ -94,7 +94,7 @@ namespace pokemon
 		m_input_bindings[6] = m_input_mappings->bind_action("idle_left",	[this](const rex::KeyState& /*info*/) { go_idle(); });
 		m_input_bindings[7] = m_input_mappings->bind_action("idle_right",	[this](const rex::KeyState& /*info*/) { go_idle(); });
 
-		rex::active_input_mappings::instance()->add(m_input_mappings);
+		rex::active_input_mappings::instance()->add("player_character", m_input_mappings);
 	}
 	void PlayerCharacter::init_sprite()
 	{

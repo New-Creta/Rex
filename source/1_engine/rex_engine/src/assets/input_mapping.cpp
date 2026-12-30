@@ -82,7 +82,7 @@ namespace rex
 	}
 
 	//-------------------------------------------------------------------------
-	InputMapping::InputMapping(rsl::unordered_map<rsl::string, ActionInputs>&& mappings)
+	InputMapping::InputMapping(rsl::unordered_map<DebugStringID, ActionInputs>&& mappings)
 		: m_name_to_idx()
 		, m_action_inputs()
 		, m_bindings()
@@ -92,14 +92,7 @@ namespace rex
 	{
 		for (const auto& [name, inputs] : mappings)
 		{
-			auto res = m_name_to_idx.emplace(DebugStringID::create(name), static_cast<s32>(m_action_inputs.size()));
-			if (!res.emplace_successful)
-			{
-				// The names are unique, so this can only happen if 2 of them have the same hash
-				REX_ERROR(LogInputMapping, "Action '{}' has the same hash as another action of its input mapping, it's ignored. Rename one of them", name);
-				continue;
-			}
-
+			m_name_to_idx.emplace(name, static_cast<s32>(m_action_inputs.size()));
 			m_action_inputs.push_back(inputs);
 		}
 	}

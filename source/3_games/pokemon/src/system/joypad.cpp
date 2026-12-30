@@ -32,7 +32,7 @@ namespace pokemon
 		bind("up_down",     "up_up",     D_UP);
 		bind("down_down",   "down_up",   D_DOWN);
 
-		rex::active_input_mappings::instance()->add(g_joypad_mapping);
+		rex::active_input_mappings::instance()->add("joypad", g_joypad_mapping);
 	}
 
 	Joypad::~Joypad()

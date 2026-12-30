@@ -23,5 +23,16 @@ namespace rex
 			rex::memory::Blob file_content = rex::vfs::instance()->read_file(filepath);
 			return rex::json::parse(file_content);
 		}
+
+		rsl::optional<rsl::string_view> read_string(const json::json& object, rsl::string_view key)
+		{
+			if (!object.contains(key) || !object[key].is_string())
+			{
+				return rsl::nullopt;
+			}
+
+			rsl::string_view value = object[key];
+			return value;
+		}
 	}
 }

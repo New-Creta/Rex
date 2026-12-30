@@ -72,7 +72,7 @@ namespace rex
 	{
 	public:
 		using input_action_callback = rsl::function<void(const KeyState&)>;
-		InputMapping(rsl::unordered_map<rsl::string, ActionInputs>&& mappings);
+		InputMapping(rsl::unordered_map<DebugStringID, ActionInputs>&& mappings);
 
 		// Handle an input event
 		// note we do not differentiate between pressed, down and up events

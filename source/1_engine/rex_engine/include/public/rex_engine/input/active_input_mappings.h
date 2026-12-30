@@ -3,7 +3,9 @@
 #include "rex_engine/engine/globals.h"
 #include "rex_engine/engine/types.h"
 #include "rex_engine/event_system/event_system.h"
+#include "rex_engine/string/debug_string_id.h"
 
+#include "rex_std/string_view.h"
 #include "rex_std/vector.h"
 
 namespace rex
@@ -32,26 +34,37 @@ namespace rex
 		ActiveInputMappings& operator=(const ActiveInputMappings&) = delete;
 		ActiveInputMappings& operator=(ActiveInputMappings&&) = delete;
 
-		// Start sending input to the mapping. Adding a mapping that's already active does nothing
-		void add(InputMapping* mapping);
+		// Start sending input to the mapping. The name can be used to remove the mapping again
+		// Adding a mapping that's already active under the same name does nothing
+		// Every name and every mapping can only be active once, an error is logged otherwise
+		void add(rsl::string_view name, InputMapping* mapping);
 		// Stop sending input to the mapping. Removing a mapping that's not active does nothing
-		void remove(InputMapping* mapping);
+		void remove(rsl::string_view name);
+		void remove(const InputMapping* mapping);
 		// Returns if the mapping is currently receiving input
 		bool is_active(const InputMapping* mapping) const;
 
 	private:
+		struct ActiveMapping
+		{
+			DebugStringID name;
+			InputMapping* mapping;
+		};
+
 		void on_key_down(const KeyDown& ev);
 		void on_key_up(const KeyUp& ev);
 
 		// Send the input to the first numMappings mappings
 		void dispatch(const KeyState& keyState, s32 numMappings);
+		// Remove the mapping at the given index
+		void remove_at(s32 idx);
 		// Remove the mappings that got removed while input was being handled
 		void remove_inactive_mappings();
 
 	private:
-		// Mappings that get removed while input is handled are set to null
+		// Mappings that get removed while input is handled have their pointer set to null
 		// and are removed after the input is handled
-		rsl::vector<InputMapping*> m_mappings;
+		rsl::vector<ActiveMapping> m_mappings;
 		SubscriptionHandle m_key_down_subscription;
 		SubscriptionHandle m_key_up_subscription;
 		bool m_is_dispatching;

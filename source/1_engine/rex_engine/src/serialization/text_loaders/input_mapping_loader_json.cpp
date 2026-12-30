@@ -2,6 +2,7 @@
 
 #include "rex_engine/assets/input_mapping.h"
 #include "rex_engine/diagnostics/log.h"
+#include "rex_engine/string/debug_string_id.h"
 #include "rex_engine/text_processing/json.h"
 
 #include "rex_engine/input/input_action.h"
@@ -14,24 +15,11 @@ namespace rex
 {
 	namespace
 	{
-		// Returns the string stored under the key of a json object
-		// Returns an invalid optional if the key doesn't exist or is not a string
-		rsl::optional<rsl::string_view> read_string(const rex::json::json& object, rsl::string_view key)
-		{
-			if (!object.contains(key) || !object[key].is_string())
-			{
-				return rsl::nullopt;
-			}
-
-			rsl::string_view value = object[key];
-			return value;
-		}
-
 		// Parses a single mapping entry of the json file
 		// Logs a warning and returns an invalid optional if the entry is invalid
 		rsl::optional<InputAction> parse_input_action(const rex::json::json& mapping, s32 entryIdx, rsl::string_view assetPath)
 		{
-			rsl::optional<rsl::string_view> type_str = read_string(mapping, "type");
+			rsl::optional<rsl::string_view> type_str = json::read_string(mapping, "type");
 			if (!type_str.has_value())
 			{
 				REX_WARN(LogAssetLoader, "Input mapping entry {} in '{}' has no \"type\" string, it's ignored", entryIdx, assetPath);
@@ -63,7 +51,7 @@ namespace rex
 
 			if (has_key)
 			{
-				rsl::optional<rsl::string_view> key_str = read_string(mapping, "key");
+				rsl::optional<rsl::string_view> key_str = json::read_string(mapping, "key");
 				rsl::optional<KeyCode> key = key_str.has_value()
 					? rsl::enum_refl::enum_cast<KeyCode>(key_str.value())
 					: rsl::nullopt;
@@ -78,7 +66,7 @@ namespace rex
 			}
 			else
 			{
-				rsl::optional<rsl::string_view> button_str = read_string(mapping, "button");
+				rsl::optional<rsl::string_view> button_str = json::read_string(mapping, "button");
 				rsl::optional<MouseButton> button = button_str.has_value()
 					? rsl::enum_refl::enum_cast<MouseButton>(button_str.value())
 					: rsl::nullopt;
@@ -124,7 +112,7 @@ namespace rex
 		}
 
 		// A name can be mapped to at most 2 keyboard keys or mouse buttons
-		rsl::unordered_map<rsl::string, ActionInputs> mappings;
+		rsl::unordered_map<DebugStringID, ActionInputs> mappings;
 		s32 entry_idx = 0;
 		for (const rex::json::json& mapping : json_content)
 		{
@@ -136,7 +124,7 @@ namespace rex
 				continue;
 			}
 
-			rsl::optional<rsl::string_view> name = read_string(mapping, "name");
+			rsl::optional<rsl::string_view> name = json::read_string(mapping, "name");
 			if (!name.has_value() || name.value().empty())
 			{
 				REX_WARN(LogAssetLoader, "Input mapping entry {} in '{}' has no \"name\" string, it's ignored", this_entry_idx, assetPath);
@@ -149,7 +137,17 @@ namespace rex
 				continue;
 			}
 
-			ActionInputs& inputs = mappings[rsl::string(name.value())];
+			const DebugStringID name_id = DebugStringID::create(name.value());
+#ifdef REX_ENABLE_DEBUG_STRING
+			// The string pool returns the string that was first stored with this hash
+			// if that's a different string, the 2 names can't be told apart
+			if (name_id.string() != name.value())
+			{
+				REX_ERROR(LogAssetLoader, "Input mapping name '{}' in '{}' has the same hash as '{}'. Rename one of them", name.value(), assetPath, name_id.string());
+			}
+#endif
+
+			ActionInputs& inputs = mappings[name_id];
 			if (inputs.is_triggered_by(action.value()))
 			{
 				REX_WARN(LogAssetLoader, "Input mapping entry {} in '{}' maps the same input to '{}' twice, it's ignored", this_entry_idx, assetPath, name.value());
