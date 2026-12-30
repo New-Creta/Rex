@@ -22,7 +22,7 @@ namespace pokemon
 		rsl::vector<u8> load(rsl::string_view path, s32* outWidthInTiles = nullptr, s32* outHeightInTiles = nullptr) const;
 
 		// Load a png and copy it into video memory as tile data, returning the number of tiles copied.
-		// dstOffsetInVram is in bytes from the start of video memory, see the vram namespace in hardware.h
+		// dstOffsetInVram is in bytes from the start of video memory, see the vram namespace in vram.h
 		s32 load_into_vram(rex::gfx::Lcd& lcd, u16 dstOffsetInVram, rsl::string_view path) const;
 
 	private:

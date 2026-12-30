@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rex_engine/engine/types.h"
+#include "rex_engine/engine/types_2d.h"
 
 namespace pokemon
 {
@@ -35,14 +36,14 @@ namespace pokemon
 		// The font is loaded into vFont (vChars1), so these are tile ids in the background's tile map
 		namespace chars
 		{
-			constexpr u8 space = 0x7F;
-			constexpr u8 box_top_left = 0x79;     // ┌
-			constexpr u8 box_horizontal = 0x7A;   // ─
-			constexpr u8 box_top_right = 0x7B;    // ┐
-			constexpr u8 box_vertical = 0x7C;     // │
-			constexpr u8 box_bottom_left = 0x7D;  // └
-			constexpr u8 box_bottom_right = 0x7E; // ┘
-			constexpr u8 cursor = 0xED;           // ▶
+			constexpr rex::TileID space = 0x7F;
+			constexpr rex::TileID box_top_left = 0x79;     // ┌
+			constexpr rex::TileID box_horizontal = 0x7A;   // ─
+			constexpr rex::TileID box_top_right = 0x7B;    // ┐
+			constexpr rex::TileID box_vertical = 0x7C;     // │
+			constexpr rex::TileID box_bottom_left = 0x7D;  // └
+			constexpr rex::TileID box_bottom_right = 0x7E; // ┘
+			constexpr rex::TileID cursor = 0xED;           // ▶
 		}
 
 		// Squares

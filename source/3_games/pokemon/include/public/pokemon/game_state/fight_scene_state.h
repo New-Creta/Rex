@@ -59,10 +59,10 @@ namespace pokemon
 		FrameProgram m_program;
 
 		// The Gengar poses, 7x7 tile ids each (gfx/intro/gengar_*.tilemap)
-		rsl::array<rsl::array<u8, s_gengar_pose_size>, s_num_gengar_poses> m_gengar_tilemaps;
+		rsl::array<rsl::array<rex::TileID, s_gengar_pose_size>, s_num_gengar_poses> m_gengar_tilemaps;
 
 		u8 m_base_coord_x;                   // wBaseCoordX
 		u8 m_base_coord_y;                   // wBaseCoordY
-		u8 m_intro_nidorino_base_tile;       // wIntroNidorinoBaseTile
+		rex::TileID m_intro_nidorino_base_tile; // wIntroNidorinoBaseTile
 	};
 }

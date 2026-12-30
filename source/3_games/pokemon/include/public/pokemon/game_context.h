@@ -2,9 +2,11 @@
 
 #include "pokemon/frame_program.h"
 #include "pokemon/system/gfx_library.h"
-#include "pokemon/system/hardware.h"
 #include "pokemon/system/joypad.h"
 #include "pokemon/system/palette_commands.h"
+#include "pokemon/system/screen_tile_map.h"
+
+#include "rex_engine/gfx/rendering/lcd.h"
 
 #include "rex_std/string.h"
 
@@ -14,7 +16,10 @@ namespace pokemon
 	// They're owned by the game session and live for the entire game
 	struct GameContext
 	{
-		Hardware& hw;
+		// What's drawn: video memory, sprites and registers
+		rex::gfx::Lcd& lcd;
+		// The tile map screens are built in, before it's copied to the LCD
+		ScreenTileMap& screen_tile_map;
 		Joypad& joypad;
 		const GfxLibrary& gfx;
 		PaletteCommands& palettes;

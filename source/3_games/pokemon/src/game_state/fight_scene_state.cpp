@@ -1,4 +1,5 @@
 #include "pokemon/game_state/fight_scene_state.h"
+#include "pokemon/system/home_routines.h"
 
 #include "rex_engine/diagnostics/assert.h"
 #include "rex_engine/filesystem/vfs.h"
@@ -73,7 +74,7 @@ namespace pokemon
 			rex::memory::Blob content = rex::vfs::instance()->read_file(gengar_tilemaps[pose]);
 			REX_ASSERT_X(content.size().size_in_bytes() == s_gengar_pose_size, "Gengar tilemap {} should be 7x7 tiles", gengar_tilemaps[pose]);
 
-			const u8* data = reinterpret_cast<const u8*>(content.data());
+			const rex::TileID* data = reinterpret_cast<const rex::TileID*>(content.data());
 			for (s32 i = 0; i < s_gengar_pose_size; ++i)
 			{
 				m_gengar_tilemaps[pose][i] = data[i];
@@ -83,8 +84,7 @@ namespace pokemon
 
 	void FightSceneState::build_program()
 	{
-		Hardware& hw = m_ctx.hw;
-		rex::gfx::Lcd& lcd = hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
 		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
@@ -108,18 +108,18 @@ namespace pokemon
 		// In an animation every entry is (y, x), added to the position of all of Nidorino's sprites. Negative y moves up, negative x moves left.
 
 		// Step: set up the scene.
-		program.add_instant([this, &hw]()
+		program.add_instant([this, &lcd]()
 			{
 				// The Super Game Boy colours of the scene, and the normal shades for the background and both sprite palettes
 				m_ctx.palettes.run(SetPal::NidorinoIntro);
 				const PaletteRegister palette = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-				rex::gfx::LcdRegisters registers = hw.registers();
+				rex::gfx::LcdRegisters registers = lcd.registers();
 				registers.bg_palette = palette;
 				registers.obj_palette0 = palette;
 				registers.obj_palette1 = palette;
-				hw.set_registers(registers);
+				lcd.set_registers(registers);
 				// Start unscrolled: Gengar (columns 13-19, pixels 104-159) is at the right of the screen
-				hw.set_bg_scroll_x(0);
+				lcd.set_bg_scroll_x(0);
 				// Gengar in its first pose
 				intro_copy_tiles(0);
 				// Nidorino at the left edge of the screen: its left column at OAM x 0 (8 pixels left of the screen), its top row at OAM y 88 (screen line 72)
@@ -140,7 +140,7 @@ namespace pokemon
 		const rsl::vector<AnimationStep> animation7 = { { -8, -16 }, { -7, -14 }, { -6, -12 }, { -4, -10 } };
 
 		// Step (set_base_tile): pick which of Nidorino's 3 pictures its sprites show from the next update on
-		auto set_base_tile = [this](u8 baseTile) { m_program.add_instant([this, baseTile]() { m_intro_nidorino_base_tile = baseTile; }); };
+		auto set_base_tile = [this](rex::TileID baseTile) { m_program.add_instant([this, baseTile]() { m_intro_nidorino_base_tile = baseTile; }); };
 		// Step (copy_tiles): put one of Gengar's 3 poses into the background
 		auto copy_tiles = [this](s32 pose) { m_program.add_instant([this, pose]() { intro_copy_tiles(pose); }); };
 
@@ -216,9 +216,9 @@ namespace pokemon
 		// Steps: GBFadeOutToWhite, 3 palettes that make every shade lighter, 8 frames each, ending all white
 		add_gb_fade_out_to_white();
 		// Step: undo the sideways scroll and remove Nidorino's sprites
-		program.add_instant([&hw, &lcd]()
+		program.add_instant([&lcd]()
 			{
-				hw.set_bg_scroll_x(0);
+				lcd.set_bg_scroll_x(0);
 				lcd.clear_sprites();
 			});
 		// Step: wait a frame (PlayIntro's DelayFrame)
@@ -226,41 +226,41 @@ namespace pokemon
 
 		// home/init.asm: after PlayIntro, reset the hardware for the title screen
 		// Step: the screen is white, empty everything for the title screen
-		program.add_instant([&hw, &lcd]()
+		program.add_instant([&lcd]()
 			{
 				// The original turns the LCD off because it can't clear video memory while the LCD is drawing.
 				// Setting rLCDC below turns it back on in this same step, so here it has no visible effect
-				hw.disable_lcd();
+				lcd.disable_lcd();
 				// All tile data and both bg maps to 0
 				lcd.clear_vram();
 				// Normal shades again, nothing shows because video memory is empty
-				hw.gb_pal_normal();
+				use_gb_pal_normal(lcd);
 				lcd.clear_sprites();
 				// Undo what the black borders state changed: the background is drawn from vBGMap0 again,
 				// the window from vBGMap1 and the window is turned back on. The title screen relies on this
-				rex::gfx::LcdRegisters registers = hw.registers();
+				rex::gfx::LcdRegisters registers = lcd.registers();
 				registers.lcdc = g_lcdc_default;
-				hw.set_registers(registers);
+				lcd.set_registers(registers);
 			});
 	}
 
 	void FightSceneState::intro_copy_tiles(s32 gengarPose)
 	{
 		// IntroCopyTiles: hlcoord 13, 7, base tile id 0
-		const rsl::array<u8, s_gengar_pose_size>& tilemap = m_gengar_tilemaps[gengarPose];
+		const rsl::array<rex::TileID, s_gengar_pose_size>& tilemap = m_gengar_tilemaps[gengarPose];
 		for (s32 y = 0; y < 7; ++y)
 		{
 			for (s32 x = 0; x < 7; ++x)
 			{
-				*m_ctx.hw.screen_tile_id(13 + x, 7 + y) = tilemap[y * 7 + x];
+				*m_ctx.screen_tile_map.screen_tile_id(13 + x, 7 + y) = tilemap[y * 7 + x];
 			}
 		}
-		m_ctx.hw.transfer_bg_map();
+		m_ctx.screen_tile_map.transfer_bg_map();
 	}
 
 	void FightSceneState::init_intro_nidorino_oam(s32 numColumns, s32 numRows)
 	{
-		u8 tile = 0;
+		rex::TileID tile = 0;
 		s32 entry_idx = 0;
 		for (s32 column = 0; column < numColumns; ++column)
 		{
@@ -273,7 +273,7 @@ namespace pokemon
 				sprite.x = m_base_coord_x;
 				sprite.tile = tile++;
 				sprite.attributes = lcd::g_oam_behind_bg;
-				m_ctx.hw.lcd().write_oam_entry(entry_idx++, sprite);
+				m_ctx.lcd.write_oam_entry(entry_idx++, sprite);
 			}
 			m_base_coord_x += 8;
 		}
@@ -281,14 +281,14 @@ namespace pokemon
 
 	void FightSceneState::update_intro_nidorino_oam()
 	{
-		u8 tile = m_intro_nidorino_base_tile;
+		rex::TileID tile = m_intro_nidorino_base_tile;
 		for (s32 i = 0; i < g_num_nidorino_tiles; ++i)
 		{
-			rex::gfx::OamEntry sprite = m_ctx.hw.lcd().oam_entry(i);
+			rex::gfx::OamEntry sprite = m_ctx.lcd.oam_entry(i);
 			sprite.y = static_cast<u8>(sprite.y + m_base_coord_y);
 			sprite.x = static_cast<u8>(sprite.x + m_base_coord_x);
 			sprite.tile = tile++;
-			m_ctx.hw.lcd().write_oam_entry(i, sprite);
+			m_ctx.lcd.write_oam_entry(i, sprite);
 		}
 	}
 
@@ -313,20 +313,20 @@ namespace pokemon
 					return StepResult::Next;
 				}
 
-				Hardware& hw = m_ctx.hw;
+				rex::gfx::Lcd& lcd = m_ctx.lcd;
 				switch (direction)
 				{
 				case MoveMon::NidorinoRight:
 					m_base_coord_x = 2;
 					m_base_coord_y = 0;
 					update_intro_nidorino_oam();
-					hw.scroll_bg_x(2);
+					lcd.scroll_bg_x(2);
 					break;
 				case MoveMon::GengarLeft:
-					hw.scroll_bg_x(2);
+					lcd.scroll_bg_x(2);
 					break;
 				case MoveMon::GengarRight:
-					hw.scroll_bg_x(-2);
+					lcd.scroll_bg_x(-2);
 					break;
 				}
 
@@ -363,11 +363,11 @@ namespace pokemon
 		{
 			m_program.add_instant([this, &palettes]()
 				{
-					rex::gfx::LcdRegisters registers = m_ctx.hw.registers();
+					rex::gfx::LcdRegisters registers = m_ctx.lcd.registers();
 					registers.bg_palette = palettes[0];
 					registers.obj_palette0 = palettes[1];
 					registers.obj_palette1 = palettes[2];
-					m_ctx.hw.set_registers(registers);
+					m_ctx.lcd.set_registers(registers);
 				});
 			m_program.add_delay_frames(8);
 		}

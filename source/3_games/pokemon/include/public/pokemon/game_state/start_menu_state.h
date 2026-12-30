@@ -38,7 +38,7 @@ namespace pokemon
 		u8 m_top_menu_item_x;      // wTopMenuItemX
 		u8 m_top_menu_item_y;      // wTopMenuItemY
 		u8 m_menu_watched_keys;    // wMenuWatchedKeys
-		u8 m_tile_behind_cursor;   // wTileBehindCursor
+		rex::TileID m_tile_behind_cursor; // wTileBehindCursor
 		u8 m_menu_input_result;    // the buttons that made HandleMenuInput return
 	};
 }

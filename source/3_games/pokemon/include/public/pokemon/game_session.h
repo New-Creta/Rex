@@ -8,10 +8,12 @@
 
 #include "pokemon/system/frame_clock.h"
 #include "pokemon/system/gfx_library.h"
-#include "pokemon/system/hardware.h"
 #include "pokemon/system/joypad.h"
 #include "pokemon/system/palette_commands.h"
+#include "pokemon/system/screen_tile_map.h"
 #include "pokemon/system/super_game_boy.h"
+
+#include "rex_engine/gfx/rendering/lcd.h"
 
 namespace pokemon
 {
@@ -35,16 +37,25 @@ namespace pokemon
 
   private:
     void init_globals();
-    void init_hardware();
+    void init_lcd();
     void init_state_tree();
 
-    // Run a single Game Boy frame
+    // Run a single Game Boy frame:
+    // 1) Lcd::begin_frame drops the mid frame changes of rSCX made during the previous frame
+    // 2) the game states write to the LCD and the screen's tile map
+    // After that the renderer draws the LCD, see LcdPass.
+    //
+    // The original game can't write everything directly, because the LCD is drawing while the game code runs.
+    // It writes the scroll, the window position and the sprites to RAM first (hSCX, hSCY, hWY and wShadowOAM),
+    // and its VBlank handler copies them to the hardware once the LCD is done drawing (home/vblank.asm).
+    // Here the LCD is only drawn after the game code of a frame is done, so the game can write to it directly
     void run_frame();
     void transition_to(GameState nextState);
 
   private:
     // The Game Boy systems, shared by all game states
-    Hardware m_hw;
+    rex::gfx::Lcd m_lcd;
+    ScreenTileMap m_screen_tile_map;
     Joypad m_joypad;
     GfxLibrary m_gfx;
     SuperGameBoy m_sgb;

@@ -160,7 +160,7 @@ namespace rex
 			s32 num_to_copy = rsl::min(screen_resolution.x.get(), num_tiles_until_end_of_row);
 
 			s32 start_idx = tile_coords.y * params.world_width_in_tiles.get() + tile_coords.x;
-			const u8* src = params.tiles_source + start_idx;
+			const TileID* src = params.tiles_source + start_idx;
 			s32 offset = 0;
 			for (s32 row = 0; row < screen_resolution.y.get(); ++row)
 			{

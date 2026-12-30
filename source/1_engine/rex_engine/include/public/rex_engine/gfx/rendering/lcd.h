@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rex_engine/engine/types.h"
+#include "rex_engine/engine/types_2d.h"
 #include "rex_engine/diagnostics/assert.h"
 
 #include "rex_std/array.h"
@@ -94,7 +95,7 @@ namespace rex
 		// 32x32 tile ids, row by row, making up a 256x256 pixel picture. The screen shows a 160x144 pixel part of it
 		struct TileMap
 		{
-			rsl::array<u8, lcd::g_bg_map_size> tile_ids;
+			rsl::array<TileID, lcd::g_bg_map_size> tile_ids;
 		};
 
 		struct Vram
@@ -112,7 +113,7 @@ namespace rex
 		{
 			u8 y;          // screen Y + 16
 			u8 x;          // screen X + 8
-			u8 tile;       // tile in vChars0 or vChars1
+			TileID tile;   // tile in vChars0 or vChars1
 			u8 attributes; // see the OAM attribute bits
 		};
 		static_assert(sizeof(OamEntry) == lcd::g_num_bytes_per_oam_entry, "An OAM entry must be 4 bytes, the shader relies on it");
@@ -307,9 +308,9 @@ namespace rex
 			void fill_tile_data(s32 offsetInVram, u8 value, s32 size);
 			// Write tile ids into the tile maps, the offset has to be within the tile maps: 0x1800-0x1FFF.
 			// The second tile map directly follows the first one, so this can run from one into the other
-			void write_tile_ids(s32 offsetInVram, const u8* tileIds, s32 count);
+			void write_tile_ids(s32 offsetInVram, const TileID* tileIds, s32 count);
 			// Set a range of the tile maps to a single tile id, the offset has to be within the tile maps: 0x1800-0x1FFF
-			void fill_tile_ids(s32 offsetInVram, u8 tileId, s32 count);
+			void fill_tile_ids(s32 offsetInVram, TileID tileId, s32 count);
 			// Set all of video memory to 0, both the tile data and the tile maps
 			void clear_vram();
 
@@ -349,8 +350,25 @@ namespace rex
 			// ---------------------------------
 			// Replace the registers, they keep their values between frames.
 			// To change some of them: copy the current ones with registers(), change the copy and set it back.
-			// This is the only function that changes the registers, so a breakpoint in here catches every change
+			// Don't call the functions below in between getting the registers and setting them back, their changes would get overwritten
 			void set_registers(LcdRegisters registers);
+			// Set the pixel of the background shown at the left edge of the screen
+			void set_bg_scroll_x(u8 scx);
+			// Set the pixel of the background shown at the top of the screen
+			void set_bg_scroll_y(u8 scy);
+			// Scroll the background by a number of pixels. The scroll is a byte and the background is 256 pixels wide and high, so it wraps around
+			void scroll_bg_x(s32 dx);
+			void scroll_bg_y(s32 dy);
+			// Set the scanline the top of the window is at.
+			// The window covers the screen from that scanline down to the bottom, see hide_window to not show it at all
+			void set_window_y(u8 wy);
+			// Move the window below the screen so none of it is drawn.
+			// The screen's scanlines are 0-143, so a window starting at scanline 144 covers nothing.
+			// This doesn't turn the window off in lcdc, so set_window_y is all that's needed to show it again
+			void hide_window();
+			// Turn the LCD off or on, nothing is drawn while it's off
+			void disable_lcd();
+			void enable_lcd();
 			// Change scx from a scanline downwards, up to the next scanline with a change or the bottom of the screen.
 			// This only affects the current frame and doesn't change the scx in the registers.
 			// The changes can be made in any order. Changing the same scanline again replaces its previous value,

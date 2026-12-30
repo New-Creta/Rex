@@ -31,17 +31,17 @@ namespace pokemon
 	{
 		if (frameIdx == 0)
 		{
-			Hardware& hw = m_ctx.hw;
+			rex::gfx::Lcd& lcd = m_ctx.lcd;
 
-			hw.disable_lcd();
+			lcd.disable_lcd();
 			intro_draw_black_bars();
 			load_intro_graphics();
-			hw.enable_lcd();
+			lcd.enable_lcd();
 
-			rex::gfx::LcdRegisters registers = hw.registers();
+			rex::gfx::LcdRegisters registers = lcd.registers();
 			registers.lcdc.window_enable = false;
 			registers.lcdc.bg_tile_map_1 = true;
-			hw.set_registers(registers);
+			lcd.set_registers(registers);
 		}
 
 		if (frameIdx == g_black_borders_finished_frame)
@@ -58,14 +58,14 @@ namespace pokemon
 
 	void BlackBordersState::intro_draw_black_bars()
 	{
-		Hardware& hw = m_ctx.hw;
-		rex::gfx::Lcd& lcd = hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
+		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
 
 		// IntroClearScreen
 		lcd.fill_tile_ids(vram::vBGMap1, 0, g_bg_map_width * constants::g_screen_height_in_tiles);
 
 		// IntroPlaceBlackTiles
-		auto place_black_tiles = [](u8* dst, s32 count)
+		auto place_black_tiles = [](rex::TileID* dst, s32 count)
 			{
 				for (s32 i = 0; i < count; ++i)
 				{
@@ -73,16 +73,16 @@ namespace pokemon
 				}
 			};
 
-		place_black_tiles(hw.screen_tile_id(0, 0), constants::g_screen_width_in_tiles * 4);
-		place_black_tiles(hw.screen_tile_id(0, 14), constants::g_screen_width_in_tiles * 4);
+		place_black_tiles(screen_tile_map.screen_tile_id(0, 0), constants::g_screen_width_in_tiles * 4);
+		place_black_tiles(screen_tile_map.screen_tile_id(0, 14), constants::g_screen_width_in_tiles * 4);
 		lcd.fill_tile_ids(vram::vBGMap1, 1, g_bg_map_width * 4);
 		lcd.fill_tile_ids(vram::vBGMap1 + 14 * g_bg_map_width, 1, g_bg_map_width * 4);
-		hw.transfer_bg_map();
+		screen_tile_map.transfer_bg_map();
 	}
 
 	void BlackBordersState::load_intro_graphics()
 	{
-		rex::gfx::Lcd& lcd = m_ctx.hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
 		const GfxLibrary& gfx = m_ctx.gfx;
 
 		// FightIntroBackMon: gengar.2bpp followed by a blank tile

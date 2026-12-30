@@ -34,13 +34,13 @@ namespace rex
 			rsl::memset(vram_bytes() + offsetInVram, value, size);
 		}
 
-		void Lcd::write_tile_ids(s32 offsetInVram, const u8* tileIds, s32 count)
+		void Lcd::write_tile_ids(s32 offsetInVram, const TileID* tileIds, s32 count)
 		{
 			REX_ASSERT_X(offsetInVram >= lcd::g_tile_data_size && count >= 0 && offsetInVram + count <= lcd::g_vram_size, "Writing outside of the tile maps, {} tile ids to offset {:#06x}", count, offsetInVram);
 			rsl::memcpy(vram_bytes() + offsetInVram, tileIds, count);
 		}
 
-		void Lcd::fill_tile_ids(s32 offsetInVram, u8 tileId, s32 count)
+		void Lcd::fill_tile_ids(s32 offsetInVram, TileID tileId, s32 count)
 		{
 			REX_ASSERT_X(offsetInVram >= lcd::g_tile_data_size && count >= 0 && offsetInVram + count <= lcd::g_vram_size, "Filling outside of the tile maps, {} tile ids at offset {:#06x}", count, offsetInVram);
 			rsl::memset(vram_bytes() + offsetInVram, tileId, count);
@@ -123,6 +123,40 @@ namespace rex
 		void Lcd::set_registers(LcdRegisters registers)
 		{
 			m_registers = registers;
+		}
+
+		void Lcd::set_bg_scroll_x(u8 scx)
+		{
+			m_registers.scx = scx;
+		}
+		void Lcd::set_bg_scroll_y(u8 scy)
+		{
+			m_registers.scy = scy;
+		}
+		void Lcd::scroll_bg_x(s32 dx)
+		{
+			m_registers.scx = static_cast<u8>(m_registers.scx + dx);
+		}
+		void Lcd::scroll_bg_y(s32 dy)
+		{
+			m_registers.scy = static_cast<u8>(m_registers.scy + dy);
+		}
+		void Lcd::set_window_y(u8 wy)
+		{
+			m_registers.wy = wy;
+		}
+		void Lcd::hide_window()
+		{
+			// The first scanline below the screen, 144
+			set_window_y(static_cast<u8>(lcd::g_screen_height_px));
+		}
+		void Lcd::disable_lcd()
+		{
+			m_registers.lcdc.lcd_enable = false;
+		}
+		void Lcd::enable_lcd()
+		{
+			m_registers.lcdc.lcd_enable = true;
 		}
 
 		void Lcd::write_scx_at_line(s32 line, u8 scx)

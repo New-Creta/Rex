@@ -1,4 +1,4 @@
-﻿#include "pokemon/system/hardware.h"
+﻿#include "pokemon/system/screen_tile_map.h"
 
 #include "rex_engine/diagnostics/assert.h"
 
@@ -9,10 +9,10 @@ namespace pokemon
 	namespace
 	{
 		// Convert a character to its tile id, see constants/charmap.asm
-		u8 char_to_tile(char c)
+		rex::TileID char_to_tile(char c)
 		{
-			if (c >= 'A' && c <= 'Z') return static_cast<u8>(0x80 + (c - 'A'));
-			if (c >= 'a' && c <= 'z') return static_cast<u8>(0xA0 + (c - 'a'));
+			if (c >= 'A' && c <= 'Z') return static_cast<rex::TileID>(0x80 + (c - 'A'));
+			if (c >= 'a' && c <= 'z') return static_cast<rex::TileID>(0xA0 + (c - 'a'));
 			if (c == ' ') return constants::chars::space;
 
 			REX_ASSERT("Character '{}' is not in the charmap", c);
@@ -20,63 +20,19 @@ namespace pokemon
 		}
 	}
 
-	Hardware::Hardware()
-		: m_bg_map_transfer_dest(vram::vBGMap0)
+	ScreenTileMap::ScreenTileMap(rex::gfx::Lcd& lcd)
+		: m_lcd(lcd)
+		, m_bg_map_transfer_dest(vram::vBGMap0)
 		, m_tilemap()
 		, m_tilemap_backup()
 		, m_tilemap_backup2()
-		, m_lcd()
 	{
 		m_tilemap.fill(0);
 		m_tilemap_backup.fill(0);
 		m_tilemap_backup2.fill(0);
 	}
 
-	rex::gfx::LcdRegisters Hardware::registers() const
-	{
-		return m_lcd.registers();
-	}
-	void Hardware::set_registers(rex::gfx::LcdRegisters registers)
-	{
-		m_lcd.set_registers(registers);
-	}
-
-	// ---------------------------------
-	// Scroll and window position
-	// ---------------------------------
-	void Hardware::set_bg_scroll_x(u8 scx)
-	{
-		rex::gfx::LcdRegisters registers = this->registers();
-		registers.scx = scx;
-		set_registers(registers);
-	}
-	void Hardware::set_bg_scroll_y(u8 scy)
-	{
-		rex::gfx::LcdRegisters registers = this->registers();
-		registers.scy = scy;
-		set_registers(registers);
-	}
-	void Hardware::scroll_bg_x(s32 dx)
-	{
-		set_bg_scroll_x(static_cast<u8>(registers().scx + dx));
-	}
-	void Hardware::scroll_bg_y(s32 dy)
-	{
-		set_bg_scroll_y(static_cast<u8>(registers().scy + dy));
-	}
-	void Hardware::set_window_y(u8 wy)
-	{
-		rex::gfx::LcdRegisters registers = this->registers();
-		registers.wy = wy;
-		set_registers(registers);
-	}
-	void Hardware::hide_window()
-	{
-		// The first line below the screen, 144
-		set_window_y(static_cast<u8>(rex::gfx::lcd::g_screen_height_px));
-	}
-
-	void Hardware::set_bg_map_transfer_dest(u16 dstOffsetInVram)
+	void ScreenTileMap::set_bg_map_transfer_dest(u16 dstOffsetInVram)
 	{
 		// transfer_bg_map writes 18 rows of 20 tile ids, every row starting a bg map row (32 tile ids) further.
 		// The end of the last row has to stay within the tile maps, it's allowed to run from vBGMap0 into vBGMap1
@@ -85,34 +41,13 @@ namespace pokemon
 		m_bg_map_transfer_dest = dstOffsetInVram;
 	}
 
-	// ---------------------------------
-	// Screen tile map
-	// ---------------------------------
-	u8* Hardware::screen_tile_id(s32 x, s32 y)
+	rex::TileID* ScreenTileMap::screen_tile_id(s32 x, s32 y)
 	{
 		REX_ASSERT_X(x >= 0 && x < constants::g_screen_width_in_tiles && y >= 0 && y < constants::g_screen_height_in_tiles, "Coordinate ({}, {}) is outside of the screen", x, y);
 		return m_tilemap.data() + y * constants::g_screen_width_in_tiles + x;
 	}
 
-	void Hardware::write_scx_at_line(u8 line, u8 value)
-	{
-		m_lcd.write_scx_at_line(line, value);
-	}
-
-	// ---------------------------------
-	// Frame
-	// ---------------------------------
-	void Hardware::begin_frame()
-	{
-		m_lcd.begin_frame();
-	}
-
-	rex::gfx::Lcd& Hardware::lcd()
-	{
-		return m_lcd;
-	}
-
-	void Hardware::transfer_bg_map()
+	void ScreenTileMap::transfer_bg_map()
 	{
 		// AutoBgMapTransfer in home/vcopy.asm copies a third of the tile map every frame while hAutoBGTransferEnabled is set,
 		// because the Game Boy can't copy all of it during a single VBlank. That limit doesn't exist here,
@@ -127,10 +62,7 @@ namespace pokemon
 		}
 	}
 
-	// ---------------------------------
-	// Home routines
-	// ---------------------------------
-	void Hardware::clear_screen(TransferToLcd transferToLcd)
+	void ScreenTileMap::clear_screen(TransferToLcd transferToLcd)
 	{
 		m_tilemap.fill(constants::chars::space);
 
@@ -140,77 +72,27 @@ namespace pokemon
 		}
 	}
 
-	void Hardware::clear_bg_map(u16 dstOffsetInVram)
-	{
-		REX_ASSERT_X(dstOffsetInVram == vram::vBGMap0 || dstOffsetInVram == vram::vBGMap1, "Offset {:#06x} isn't the start of a tile map", dstOffsetInVram);
-		m_lcd.fill_tile_ids(dstOffsetInVram, constants::chars::space, rex::gfx::lcd::g_bg_map_size);
-	}
-
-	void Hardware::disable_lcd()
-	{
-		rex::gfx::LcdRegisters registers = this->registers();
-		registers.lcdc.lcd_enable = false;
-		set_registers(registers);
-	}
-
-	void Hardware::enable_lcd()
-	{
-		rex::gfx::LcdRegisters registers = this->registers();
-		registers.lcdc.lcd_enable = true;
-		set_registers(registers);
-	}
-
-	void Hardware::gb_pal_normal()
-	{
-		using rex::gfx::PaletteRegister;
-		rex::gfx::LcdRegisters registers = this->registers();
-		registers.bg_palette = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-		registers.obj_palette0 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_light, constants::g_shade_white, constants::g_shade_white);
-		set_registers(registers);
-	}
-
-	void Hardware::gb_pal_white_out()
-	{
-		using rex::gfx::PaletteRegister;
-		rex::gfx::LcdRegisters registers = this->registers();
-		registers.bg_palette = PaletteRegister::from_shades(constants::g_shade_white, constants::g_shade_white, constants::g_shade_white, constants::g_shade_white);
-		registers.obj_palette0 = registers.bg_palette;
-		registers.obj_palette1 = registers.bg_palette;
-		set_registers(registers);
-	}
-
-	void Hardware::load_gb_pal()
-	{
-		// FadePal4, home/fade.asm
-		using rex::gfx::PaletteRegister;
-		rex::gfx::LcdRegisters registers = this->registers();
-		registers.bg_palette = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-		registers.obj_palette0 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_light, constants::g_shade_white, constants::g_shade_white);
-		registers.obj_palette1 = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_white, constants::g_shade_white);
-		set_registers(registers);
-	}
-
-	void Hardware::save_screen_tiles_to_buffer1()
+	void ScreenTileMap::save_tilemap_to_backup1()
 	{
 		m_tilemap_backup = m_tilemap;
 	}
 
-	void Hardware::save_screen_tiles_to_buffer2()
+	void ScreenTileMap::save_tilemap_to_backup2()
 	{
 		m_tilemap_backup2 = m_tilemap;
 	}
 
-	void Hardware::load_screen_tiles_from_buffer1()
+	void ScreenTileMap::load_tilemap_to_backup1()
 	{
 		m_tilemap = m_tilemap_backup;
 	}
 
-	void Hardware::load_screen_tiles_from_buffer2()
+	void ScreenTileMap::load_tilemap_to_backup2()
 	{
 		m_tilemap = m_tilemap_backup2;
 	}
 
-	void Hardware::draw_string(ScreenTileCoord start, rsl::string_view text)
+	void ScreenTileMap::draw_string(ScreenTileCoord start, rsl::string_view text)
 	{
 		// Every character becomes 1 tile id in the screen's tile map, written left to right starting at the start tile.
 		//
@@ -256,7 +138,7 @@ namespace pokemon
 		}
 	}
 
-	void Hardware::draw_text_box_border(ScreenTileCoord topLeft, s32 height, s32 width)
+	void ScreenTileMap::draw_text_box_border(ScreenTileCoord topLeft, s32 height, s32 width)
 	{
 		// The whole box has to be on the screen, the original doesn't check this and would write past the screen's tile map
 		const bool fits = topLeft.x >= 0 && topLeft.y >= 0 && width >= 0 && height >= 0
@@ -264,7 +146,7 @@ namespace pokemon
 			&& topLeft.y + height + 2 <= constants::g_screen_height_in_tiles;
 		REX_ASSERT_X(fits, "Text box of {}x{} at ({}, {}) doesn't fit on the screen, the border included", width, height, topLeft.x, topLeft.y);
 
-		u8* dst = screen_tile_id(topLeft.x, topLeft.y);
+		rex::TileID* dst = screen_tile_id(topLeft.x, topLeft.y);
 
 		// Draws this into the screen's tile map, here for a width of 4 and a height of 2:
 		//
@@ -281,7 +163,7 @@ namespace pokemon
 		// The inside of the box is cleared to spaces, so this erases whatever was behind the box
 
 		// Write a single row of the box: the left character, width times the middle character, then the right character
-		auto place_row = [&](u8* row, u8 left, u8 middle, u8 right)
+		auto place_row = [&](rex::TileID* row, rex::TileID left, rex::TileID middle, rex::TileID right)
 			{
 				row[0] = left;
 				for (s32 i = 1; i <= width; ++i)

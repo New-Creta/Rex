@@ -73,7 +73,7 @@ namespace pokemon
 	}
 	void OverworldState::end()
 	{
-		rex::gfx::scene_renderer::instance()->set_lcd(&m_ctx.hw.lcd());
+		rex::gfx::scene_renderer::instance()->set_lcd(&m_ctx.lcd);
 	}
 
 	SaveFile OverworldState::load_startup_savefile() const

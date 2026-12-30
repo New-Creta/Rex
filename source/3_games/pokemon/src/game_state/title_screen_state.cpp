@@ -1,4 +1,5 @@
 #include "pokemon/game_state/title_screen_state.h"
+#include "pokemon/system/home_routines.h"
 
 #include "rex_engine/diagnostics/assert.h"
 #include "rex_engine/filesystem/path.h"
@@ -29,10 +30,10 @@ namespace pokemon
 		};
 
 		// .tileScreenCopyrightTiles: ©'95.'96.'98 GAME FREAK inc.
-		constexpr u8 g_title_screen_copyright_tiles[] = { 0x41,0x42,0x43,0x42,0x44,0x42,0x45,0x46,0x47,0x48,0x49,0x4A,0x4B,0x4C,0x4D,0x4E };
+		constexpr rex::TileID g_title_screen_copyright_tiles[] = { 0x41,0x42,0x43,0x42,0x44,0x42,0x45,0x46,0x47,0x48,0x49,0x4A,0x4B,0x4C,0x4D,0x4E };
 
 		// VersionOnTitleScreenText: "Red Version"
-		constexpr u8 g_version_on_title_screen_text[] = { 0x60,0x61,0x7F,0x65,0x66,0x67,0x68,0x69 };
+		constexpr rex::TileID g_version_on_title_screen_text[] = { 0x60,0x61,0x7F,0x65,0x66,0x67,0x68,0x69 };
 
 		// engine/movie/title2.asm, every entry is speed (high nibble) and duration (low nibble), terminated by 0
 		constexpr u8 g_title_scroll_wait_ball[] = { 0x05, 0x05, 0 };
@@ -102,8 +103,8 @@ namespace pokemon
 
 	void TitleScreenState::build_program()
 	{
-		Hardware& hw = m_ctx.hw;
-		rex::gfx::Lcd& lcd = hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
+		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
 		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
@@ -128,7 +129,7 @@ namespace pokemon
 		// The title screen moves parts of the screen by scrolling the background: the logo bounces, the version slides in,
 		// the mon slides out and a new one slides in. Whatever shouldn't move at that moment is shown through the window instead.
 		//
-		// The game builds the screen in its tile map (see Hardware::screen_tile_id) and copies it into a bg map with transfer_bg_map.
+		// The game builds the screen in its tile map (see ScreenTileMap::screen_tile_id) and copies it into a bg map with transfer_bg_map.
 		// The screen in the tile map is laid out as:
 		//   row 1-7:   the Pokémon logo
 		//   row 8:     "Red Version", printed later
@@ -142,36 +143,36 @@ namespace pokemon
 		// Every add_delay3 is the Delay3 the original does after copying the tile map, kept so the timing matches.
 
 		// Step: get ready to build the title screen.
-		program.add_instant([&hw]()
+		program.add_instant([&lcd, &screen_tile_map]()
 			{
 				// Make every shade white, so nothing is visible while the title screen gets built
-				hw.gb_pal_white_out();
+				use_gb_pal_white_out(lcd);
 
 				// The fight scene scrolled the background sideways, start unscrolled.
 				// The version text scrolls in later by changing rSCX on its scanlines only, starting from this
-				hw.set_bg_scroll_x(0);
+				lcd.set_bg_scroll_x(0);
 
 				// Start with the background scrolled 64 pixels down. The logo is drawn on rows 1-7 of the screen (pixels 8-63),
 				// scrolled 64 pixels down it sits just above the top of the screen. The bounce further down
 				// scrolls it by -64 in total (see g_pokemon_logo_y_scrolls), which drops the logo in from the top
-				hw.set_bg_scroll_y(0x40);
+				lcd.set_bg_scroll_y(0x40);
 
 				// Keep the window off the screen while the title screen is built, its bg map (vBGMap1) doesn't hold anything to show yet
-				hw.hide_window();
+				lcd.hide_window();
 
 				// Start the screen empty, and copy the empty screen into the bg map that was copied into last
-				hw.clear_screen();
+				screen_tile_map.clear_screen();
 			});
 		// ClearScreen's Delay3
 		add_delay3(program);
 		// Step: load the graphics and build the whole title screen.
-		program.add_instant([this, &hw, &lcd]()
+		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
 				const GfxLibrary& gfx = m_ctx.gfx;
 
 				// The original turns the LCD off because it can't write this much video memory while the LCD is drawing.
 				// It's turned back on further down in this same step, so here it has no visible effect
-				hw.disable_lcd();
+				lcd.disable_lcd();
 
 				// Load the tile data. Background tile ids 0x80-0xFF are tiles in vChars1, tile ids 0x00-0x7F tiles in vChars2.
 				// LoadFontTilePatterns: the font into vChars1, most of it gets overwritten by the logo below like in the original
@@ -189,17 +190,17 @@ namespace pokemon
 				gfx.load_into_vram(lcd, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/title/red_version.png");
 
 				// ClearBothBGMaps: both bg maps start out empty, whatever the previous screen left in them is gone
-				hw.clear_bg_map(vram::vBGMap0);
-				hw.clear_bg_map(vram::vBGMap1);
+				clear_bg_map(lcd, vram::vBGMap0);
+				clear_bg_map(lcd, vram::vBGMap1);
 
 				// Build the screen in the tile map, see the layout at the top.
 				// place tiles for pokemon logo (except for the last row): rows 1-6, 16 tiles wide from column 2
-				u8 tile = 0x80;
+				rex::TileID tile = 0x80;
 				for (s32 row = 0; row < 6; ++row)
 				{
 					for (s32 col = 0; col < 0x10; ++col)
 					{
-						*hw.screen_tile_id(2 + col, 1 + row) = tile++;
+						*screen_tile_map.screen_tile_id(2 + col, 1 + row) = tile++;
 					}
 				}
 
@@ -207,7 +208,7 @@ namespace pokemon
 				tile = 0x31;
 				for (s32 col = 0; col < 0x10; ++col)
 				{
-					*hw.screen_tile_id(2 + col, 7) = tile++;
+					*screen_tile_map.screen_tile_id(2 + col, 7) = tile++;
 				}
 
 				// The player character is 35 sprites (5x7), they aren't part of the tile map so they don't scroll with the background
@@ -219,13 +220,13 @@ namespace pokemon
 				// place tiles for title screen copyright: row 17, from column 2
 				for (s32 i = 0; i < static_cast<s32>(sizeof(g_title_screen_copyright_tiles)); ++i)
 				{
-					*hw.screen_tile_id(2 + i, 17) = g_title_screen_copyright_tiles[i];
+					*screen_tile_map.screen_tile_id(2 + i, 17) = g_title_screen_copyright_tiles[i];
 				}
 
 				// Buffer 2 is the screen without the mon. Loading it straight back changes nothing, the original does the same
-				hw.save_screen_tiles_to_buffer2();
-				hw.load_screen_tiles_from_buffer2();
-				hw.enable_lcd();
+				screen_tile_map.save_tilemap_to_backup2();
+				screen_tile_map.load_tilemap_to_backup2();
+				lcd.enable_lcd();
 
 				// which Pokemon to show first on the title screen: the first mon of the list.
 				// Loads its picture into vFrontPic and puts its tile ids on rows 10-16 of the tile map
@@ -242,40 +243,40 @@ namespace pokemon
 		add_delay3(program);
 
 		// Step: split the screen into the logo (background) and the bottom half (window), for the bounce.
-		program.add_instant([this, &hw]()
+		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
 				// Buffer 1 is the screen with the mon
-				hw.save_screen_tiles_to_buffer1();
+				screen_tile_map.save_tilemap_to_backup1();
 
 				// Show the window from line 64 (row 8) down. It shows vBGMap1's rows 0-9, the bottom of the screen copied above,
 				// which now stays where it is while the background scrolls for the bounce. Only the top 64 lines show the background
-				hw.set_window_y(0x40);
+				lcd.set_window_y(0x40);
 
 				// The background gets the screen without the mon (saved before the mon was loaded), its bottom is covered by the window
-				hw.load_screen_tiles_from_buffer2();
+				screen_tile_map.load_tilemap_to_backup2();
 				title_screen_copy_tile_map_to_vram(vram::vBGMap0);
 			});
 		add_delay3(program);
 
 		// Step: make the screen visible.
-		program.add_instant([this, &hw]()
+		program.add_instant([this, &lcd]()
 			{
 				// The Super Game Boy colours of the title screen
 				m_ctx.palettes.run(SetPal::TitleScreen);
 				// Undo the white out, the background gets its normal shades. The logo is still above the top of the screen,
 				// so what shows up is the bottom half through the window, with the empty background above it
-				hw.gb_pal_normal();
+				use_gb_pal_normal(lcd);
 				// Sprites (the player character) get the normal shades, %11100100 in the original
-				rex::gfx::LcdRegisters registers = hw.registers();
+				rex::gfx::LcdRegisters registers = lcd.registers();
 				registers.obj_palette0 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-				hw.set_registers(registers);
+				lcd.set_registers(registers);
 			});
 
 		// Step: make pokemon logo bounce up and down.
 		// Every frame the background scrolls by the next amount in g_pokemon_logo_y_scrolls. Scrolling by a negative amount moves the picture down:
 		// -4 for 16 frames drops the logo 64 pixels into place, then it bounces up and back down 3 times, by 12, 4 and 2 pixels.
 		// The amounts add up to -64, so the background ends unscrolled. The window doesn't scroll, so only the logo moves
-		program.add([&hw](s32 numFramesWaited)
+		program.add([&lcd](s32 numFramesWaited)
 			{
 				// .ScrollTitleScreenPokemonLogo: wait a frame, then scroll
 				if (numFramesWaited == 0)
@@ -288,7 +289,7 @@ namespace pokemon
 				{
 					if (frame < scroll[1])
 					{
-						hw.scroll_bg_y(scroll[0]);
+						lcd.scroll_bg_y(scroll[0]);
 						return StepResult::Wait;
 					}
 					frame -= scroll[1];
@@ -299,35 +300,35 @@ namespace pokemon
 
 		// Step: the bounce is done and the background is back at scroll 0. Give the background the whole screen including the mon.
 		// Its bottom half is still covered by the window, which shows the same thing, so nothing changes on the screen
-		program.add_instant([&hw]()
+		program.add_instant([&screen_tile_map]()
 			{
-				hw.load_screen_tiles_from_buffer1();
-				hw.transfer_bg_map();
+				screen_tile_map.load_tilemap_to_backup1();
+				screen_tile_map.transfer_bg_map();
 			});
 		// Step: show the screen as it is for 36 frames
 		program.add_delay_frames(36);
 
 		// Step: get ready to scroll the game version in from the right.
-		program.add_instant([this, &hw]()
+		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
 				// "Red Version" on row 8, into the background
 				print_game_version_on_title_screen();
-				hw.transfer_bg_map();
+				screen_tile_map.transfer_bg_map();
 
 				// The version is on row 8, which the window covers. It scrolls in by changing rSCX for its lines only,
 				// which moves the background but not the window, so the window has to go. The background holds the whole screen by now
-				hw.hide_window();
+				lcd.hide_window();
 			});
 		// Step: scroll game version in from the right.
 		// Lines 64-79 (rows 8 and 9, the version) are drawn with rSCX starting at 144, the rest of the screen with rSCX 0.
 		// At 144 the version (columns 7-14, pixels 56-119) is drawn at 56 - 144 = -88, which wraps around to 168: just right of the screen.
 		// Every frame rSCX goes up by 4, which moves the version 4 pixels to the left. Once rSCX wraps around to 0
 		// the version is where it was printed. From then on no step changes rSCX for its lines, so it stays there
-		program.add([&hw](s32 numFramesWaited)
+		program.add([&lcd](s32 numFramesWaited)
 			{
 				const u8 scx = static_cast<u8>(144 + numFramesWaited * 4);
-				hw.write_scx_at_line(64, scx);
-				hw.write_scx_at_line(80, 0);
+				lcd.write_scx_at_line(64, scx);
+				lcd.write_scx_at_line(80, 0);
 				return static_cast<u8>(scx + 4) == 0 ? StepResult::Next : StepResult::Wait;
 			});
 
@@ -338,11 +339,11 @@ namespace pokemon
 		program.add_instant([this]() { title_screen_copy_tile_map_to_vram(vram::vBGMap1); });
 		add_delay3(program);
 		// Then the screen without the mon replaces it. This also leaves the tile map without the mon, which TitleScreenPickNewMon relies on
-		program.add_instant([this, &hw]()
+		program.add_instant([this, &screen_tile_map]()
 			{
-				hw.load_screen_tiles_from_buffer2();
+				screen_tile_map.load_tilemap_to_backup2();
 				print_game_version_on_title_screen();
-				hw.transfer_bg_map();
+				screen_tile_map.transfer_bg_map();
 			});
 		add_delay3(program);
 
@@ -359,7 +360,7 @@ namespace pokemon
 		// Step: cover the whole screen with the window, which shows the screen without the mon.
 		// Once the slide stops, nothing changes rSCX for the mon's lines any more, so without the window the mon would pop back to its place.
 		// The window also keeps the new mon out of sight while it's loaded into the background
-		program.add_instant([&hw]() { hw.set_window_y(0); });
+		program.add_instant([&lcd]() { lcd.set_window_y(0); });
 		// Step: wait a frame, or stop the title screen if the user presses Start or A
 		add_check_for_user_interruption(program, joypad, 1, g_title_finished_label);
 
@@ -385,18 +386,18 @@ namespace pokemon
 		program.add_instant([this]() { title_screen_copy_tile_map_to_vram(vram::vBGMap0); });
 		add_delay3(program);
 		// Step: put a new mon in the background and uncover it.
-		program.add_instant([this, &hw]()
+		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
 				// A random mon, different from the one that just slid out.
 				// Its picture goes into vFrontPic, replacing the old one, and its tile ids onto rows 10-16 of the tile map.
 				// The window's screen has no mon tile ids, so the new picture doesn't show up through the window
 				pick_new_title_mon();
 				load_title_mon_sprite();
-				hw.transfer_bg_map();
+				screen_tile_map.transfer_bg_map();
 
 				// The background has the new mon, take the window away so it can slide in.
 				// The slide below starts in this same frame, so the mon never shows up in its place before sliding in
-				hw.hide_window();
+				lcd.hide_window();
 			});
 		// Step: slide the new mon in from the right. The mon's lines start at rSCX 0x88 (136), which draws the mon (pixels 40-95)
 		// at 160-215, just right of the screen. rSCX goes up every frame, slower and slower (g_title_scroll_in), by 120 in total,
@@ -409,19 +410,19 @@ namespace pokemon
 		// The original plays the mon's cry here first, that's not ported yet
 		program.add_label(g_title_finished_label);
 		// Step: GBPalWhiteOutWithDelay3, make every shade white so what follows isn't visible
-		program.add_instant([&hw]() { hw.gb_pal_white_out(); });
+		program.add_instant([&lcd]() { use_gb_pal_white_out(lcd); });
 		add_delay3(program);
 		// Step: clear the screen for the main menu.
-		program.add_instant([&hw, &lcd]()
+		program.add_instant([&lcd, &screen_tile_map]()
 			{
 				// The player character's sprites
 				lcd.clear_sprites();
 				// The window covers the whole screen from now on. The main menu that's drawn next gets copied into vBGMap1
 				// (the last copy below makes it the destination). With rLCDC as it is, that's the window's bg map, so the menu shows up through the window
-				hw.set_window_y(0);
+				lcd.set_window_y(0);
 				// Empty the tile map, and copy it into the bg map that was copied into last.
 				// That's vBGMap0 if a new mon was picked, vBGMap1 if the user pressed a button before that. Both get emptied below anyway
-				hw.clear_screen();
+				screen_tile_map.clear_screen();
 			});
 		add_delay3(program);
 		// Step: copy the empty screen into both bg maps, the background and the window are both empty now.
@@ -434,13 +435,13 @@ namespace pokemon
 		add_delay3(program);
 
 		// Step: undo the white out. The main menu takes over from here
-		program.add_instant([&hw]() { hw.load_gb_pal(); });
+		program.add_instant([&lcd]() { use_gb_pal_default(lcd); });
 	}
 
 	void TitleScreenState::load_title_mon_sprite()
 	{
-		Hardware& hw = m_ctx.hw;
-		rex::gfx::Lcd& lcd = hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
+		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
 
 		// LoadFrontSpriteByMonIndex: the pic is placed in a 7x7 tile buffer, bottom aligned and horizontally centered
 		rsl::string path(rex::path::join(m_front_pic_dir, m_title_mons[m_title_mon]));
@@ -473,25 +474,25 @@ namespace pokemon
 		lcd.write_tile_data(vram::vFrontPic, buffer.data(), buffer.size());
 
 		// CopyUncompressedPicToHL: hlcoord 5, 10, tile ids placed column by column, starting from 0
-		u8 tile = 0;
+		rex::TileID tile = 0;
 		for (s32 x = 0; x < g_front_pic_size; ++x)
 		{
 			for (s32 y = 0; y < g_front_pic_size; ++y)
 			{
-				*hw.screen_tile_id(5 + x, 10 + y) = tile++;
+				*screen_tile_map.screen_tile_id(5 + x, 10 + y) = tile++;
 			}
 		}
 	}
 
 	void TitleScreenState::draw_player_character()
 	{
-		rex::gfx::Lcd& lcd = m_ctx.hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
 
 		m_ctx.gfx.load_into_vram(lcd, vram::vSprites, "Pokemon/gfx/title/player.png");
 		lcd.clear_sprites();
 
 		// The original only writes the Y, X and tile, the attributes stay 0 as clear_sprites left them
-		u8 tile = 0;
+		rex::TileID tile = 0;
 		u8 y = 0x60;
 		s32 entry_idx = 0;
 		for (s32 row = 0; row < 7; ++row)
@@ -514,15 +515,15 @@ namespace pokemon
 	{
 		for (s32 i = 0; i < static_cast<s32>(sizeof(g_version_on_title_screen_text)); ++i)
 		{
-			*m_ctx.hw.screen_tile_id(7 + i, 8) = g_version_on_title_screen_text[i];
+			*m_ctx.screen_tile_map.screen_tile_id(7 + i, 8) = g_version_on_title_screen_text[i];
 		}
 	}
 
 	void TitleScreenState::title_screen_copy_tile_map_to_vram(u16 dstOffsetInVram)
 	{
 		// The original only sets the destination and lets VBlank copy the tile map there, here it's copied right away
-		m_ctx.hw.set_bg_map_transfer_dest(dstOffsetInVram);
-		m_ctx.hw.transfer_bg_map();
+		m_ctx.screen_tile_map.set_bg_map_transfer_dest(dstOffsetInVram);
+		m_ctx.screen_tile_map.transfer_bg_map();
 	}
 
 	void TitleScreenState::pick_new_title_mon()
@@ -554,12 +555,12 @@ namespace pokemon
 		m_program.add([this, frames = rsl::move(frames)](s32 numFramesWaited)
 			{
 				const TitleScrollFrame& frame = frames[numFramesWaited];
-				m_ctx.hw.write_scx_at_line(0x48, frame.scx);
-				m_ctx.hw.write_scx_at_line(0x88, 0);
+				m_ctx.lcd.write_scx_at_line(0x48, frame.scx);
+				m_ctx.lcd.write_scx_at_line(0x88, 0);
 
 				if (frame.ball_y != 0)
 				{
-					m_ctx.hw.lcd().write_oam_entry_y(g_title_ball_sprite, frame.ball_y);
+					m_ctx.lcd.write_oam_entry_y(g_title_ball_sprite, frame.ball_y);
 				}
 
 				return numFramesWaited + 1 == frames.size() ? StepResult::Next : StepResult::Wait;

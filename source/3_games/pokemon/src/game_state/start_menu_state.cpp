@@ -57,15 +57,15 @@ namespace pokemon
 
 	void StartMenuState::build_program()
 	{
-		Hardware& hw = m_ctx.hw;
-		rex::gfx::Lcd& lcd = hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
+		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
 		FrameProgram& program = m_program;
 
 		// MainMenu, engine/menus/main_menu.asm
 		//
 		// How the screen is drawn
 		// -----------------------
-		// The menu is drawn into the tile map (see Hardware::screen_tile_id) and copied into a bg map with transfer_bg_map.
+		// The menu is drawn into the tile map (see ScreenTileMap::screen_tile_id) and copied into a bg map with transfer_bg_map.
 		// The title screen leaves the hardware so that this ends up in the window:
 		// - The title screen's last copy goes to vBGMap1, so transfer_bg_map copies into vBGMap1 here.
 		// - Which bg map the window is drawn from isn't fixed, rLCDC picks it (LcdControl::window_tile_map_1).
@@ -87,11 +87,11 @@ namespace pokemon
 		// Step: wait 20 frames
 		program.add_delay_frames(20);
 		// Step: empty the screen
-		program.add_instant([&hw]() { hw.clear_screen(); });
+		program.add_instant([&screen_tile_map]() { screen_tile_map.clear_screen(); });
 		// ClearScreen's Delay3
 		add_delay3(program);
 		// Step: draw the menu.
-		program.add_instant([this, &hw, &lcd]()
+		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
 				// The default Super Game Boy colours
 				m_ctx.palettes.run_default();
@@ -102,9 +102,9 @@ namespace pokemon
 				m_ctx.gfx.load_into_vram(lcd, vram::vFont, "Pokemon/gfx/font/font.png");
 
 				// .noSaveFile: the text box, 4x13 tiles on the inside, and the 2 menu items
-				hw.draw_text_box_border(ScreenTileCoord(0, 0), 4, 13);
-				hw.draw_string(ScreenTileCoord(2, 2), "NEW GAME\nOPTION");
-				hw.transfer_bg_map();
+				screen_tile_map.draw_text_box_border(ScreenTileCoord(0, 0), 4, 13);
+				screen_tile_map.draw_string(ScreenTileCoord(2, 2), "NEW GAME\nOPTION");
+				screen_tile_map.transfer_bg_map();
 
 				// Set up the menu for HandleMenuInput: the first item is selected, the cursor of the top item goes at (1, 2),
 				// A, B and Start finish the menu, and the items are 0 to m_max_menu_item.
@@ -212,20 +212,20 @@ namespace pokemon
 	void StartMenuState::place_menu_cursor()
 	{
 		// Menus are double spaced, every item is 2 rows apart
-		Hardware& hw = m_ctx.hw;
+		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
 
 		// clear the arrow next to the previously selected menu item
-		u8* last = hw.screen_tile_id(m_top_menu_item_x, m_top_menu_item_y + m_last_menu_item * 2);
+		rex::TileID* last = screen_tile_map.screen_tile_id(m_top_menu_item_x, m_top_menu_item_y + m_last_menu_item * 2);
 		if (*last == constants::chars::cursor)
 		{
 			*last = m_tile_behind_cursor;
 		}
 
-		u8* current = hw.screen_tile_id(m_top_menu_item_x, m_top_menu_item_y + m_current_menu_item * 2);
+		rex::TileID* current = screen_tile_map.screen_tile_id(m_top_menu_item_x, m_top_menu_item_y + m_current_menu_item * 2);
 		m_tile_behind_cursor = *current;
 		*current = constants::chars::cursor;
 		m_last_menu_item = m_current_menu_item;
-		hw.transfer_bg_map();
+		screen_tile_map.transfer_bg_map();
 	}
 
 	void StartMenuState::exit_to(GameState nextState)

@@ -12,7 +12,7 @@ namespace pokemon
 		{
 			u8 x_tile;
 			u8 y_tile;
-			u8 tile;
+			rex::TileID tile;
 			u8 attributes;
 		};
 
@@ -109,8 +109,8 @@ namespace pokemon
 
 	void GamefreakLogoState::build_program()
 	{
-		Hardware& hw = m_ctx.hw;
-		rex::gfx::Lcd& lcd = hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
+		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
 		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
@@ -176,14 +176,14 @@ namespace pokemon
 		for (s32 i = 0; i < 3; ++i)
 		{
 			// Step: shift the shades of rOBP0 by one colour index
-			program.add_instant([&hw]()
+			program.add_instant([&lcd]()
 				{
 					// rrc [hl] twice: rotates the register 2 bits to the right.
 					// Every colour index takes the shade colour index + 1 had, colour index 3 takes the shade colour index 0 had
-					rex::gfx::LcdRegisters registers = hw.registers();
+					rex::gfx::LcdRegisters registers = lcd.registers();
 					const rex::gfx::PaletteRegister old_palette = registers.obj_palette0;
 					registers.obj_palette0 = rex::gfx::PaletteRegister::from_shades(old_palette.color0_shade, old_palette.color3_shade, old_palette.color2_shade, old_palette.color1_shade);
-					hw.set_registers(registers);
+					lcd.set_registers(registers);
 				});
 			// Step: show the logo in these colours for 10 frames, or skip ahead if the user presses Start or A
 			add_check_for_user_interruption(program, joypad, 10, g_shooting_star_interrupted_label);
@@ -252,15 +252,15 @@ namespace pokemon
 		program.add_label(g_shooting_star_interrupted_label);
 
 		// Step: clear the screen for the fight scene, leaving only the black bars
-		program.add_instant([&hw, &lcd]()
+		program.add_instant([&lcd, &screen_tile_map]()
 			{
 				// IntroClearMiddleOfScreen: clear the area between the black bars, rows 4-13, to tile 0.
 				// The black bars are in the tile map as well, so copying the whole tile map leaves them as they are
 				for (s32 i = 0; i < constants::g_screen_width_in_tiles * 10; ++i)
 				{
-					hw.screen_tile_id(0, 4)[i] = 0;
+					screen_tile_map.screen_tile_id(0, 4)[i] = 0;
 				}
-				hw.transfer_bg_map();
+				screen_tile_map.transfer_bg_map();
 				// The logo and all stars, whatever is still left of them
 				lcd.clear_sprites();
 			});
@@ -270,14 +270,13 @@ namespace pokemon
 
 	void GamefreakLogoState::load_shooting_star_graphics()
 	{
-		Hardware& hw = m_ctx.hw;
-		rex::gfx::Lcd& lcd = hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
 
 		// $f9 and $a4 in the original
-		rex::gfx::LcdRegisters registers = hw.registers();
+		rex::gfx::LcdRegisters registers = lcd.registers();
 		registers.obj_palette0 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light);
 		registers.obj_palette1 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_dark, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-		hw.set_registers(registers);
+		lcd.set_registers(registers);
 
 		// MoveAnimationTiles1 tile 3 (star, top left quadrant) and tile 19 (star, bottom left quadrant)
 		rsl::vector<u8> move_animation_tiles = m_ctx.gfx.load("Pokemon/gfx/battle/move_anim_1.png");
@@ -300,8 +299,7 @@ namespace pokemon
 
 	void GamefreakLogoState::move_down_small_stars()
 	{
-		Hardware& hw = m_ctx.hw;
-		rex::gfx::Lcd& lcd = hw.lcd();
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
 
 		// Move the stars down, starting from wShadowOAMSprite23 going backwards
 		for (s32 i = 0; i < m_move_down_small_stars_oam_count; ++i)
@@ -311,9 +309,9 @@ namespace pokemon
 
 		// Toggle the palette so that the lower star in the small stars tile blinks in and out.
 		// The original xors the register with %10100000, flipping the high bit of colour index 3 and colour index 2's shades
-		rex::gfx::LcdRegisters registers = hw.registers();
+		rex::gfx::LcdRegisters registers = lcd.registers();
 		registers.obj_palette1.color3_shade ^= 0b10;
 		registers.obj_palette1.color2_shade ^= 0b10;
-		hw.set_registers(registers);
+		lcd.set_registers(registers);
 	}
 }
