@@ -68,7 +68,7 @@ namespace pokemon
 		// The menu is drawn into the tile map (see ScreenTileMap::screen_tile_id) and copied into a bg map with transfer_bg_map.
 		// The title screen leaves the hardware so that this ends up in the window:
 		// - The title screen's last copy goes to vBGMap1, so transfer_bg_map copies into vBGMap1 here.
-		// - Which bg map the window is drawn from isn't fixed, rLCDC picks it (LcdControl::window_tile_map_1).
+		// - Which bg map the window is drawn from isn't fixed, rLCDC picks it (LcdControlRegister::window_tile_map_1).
 		//   The title screen runs with g_lcdc_default, which draws the window from vBGMap1 and has the window turned on.
 		// - The title screen moved the window to line 0 (hWY), so the window covers the whole screen.
 		// So the menu shows through the window, covering the background (vBGMap0, which the title screen left empty).

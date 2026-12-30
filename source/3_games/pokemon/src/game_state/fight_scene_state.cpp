@@ -98,8 +98,8 @@ namespace pokemon
 		// - Nidorino is 36 sprites (6x6 tiles), OAM entries 0-35. It moves by moving its sprites, and changes pose
 		//   by pointing them at other tiles: its 3 pictures are 36 tiles each, from tile 0, 36 and 72 (m_intro_nidorino_base_tile).
 		//   Its sprites are drawn behind the background (g_oam_behind_bg): background pixels that aren't colour index 0, like Gengar and the black bars, cover them.
-		// Which bg map the background is drawn from isn't fixed, rLCDC picks it (LcdControl::bg_tile_map_1).
-		// The black borders state set rLCDC to draw the background from vBGMap1 and turned the window off (LcdControl::window_enable),
+		// Which bg map the background is drawn from isn't fixed, rLCDC picks it (LcdControlRegister::bg_tile_map_1).
+		// The black borders state set rLCDC to draw the background from vBGMap1 and turned the window off (LcdControlRegister::window_enable),
 		// so the background comes from vBGMap1 here, which is also where transfer_bg_map copies the tile map to.
 		//
 		// The program runs step by step, every frame running steps until one waits (see FrameProgram).

@@ -119,8 +119,8 @@ namespace pokemon
 		// How the screen is drawn
 		// -----------------------
 		// The background is what the black borders state left: black bars on rows 0-3 and 14-17, blank tile 0 in between.
-		// Which bg map the background is drawn from isn't fixed, rLCDC picks it (LcdControl::bg_tile_map_1).
-		// The black borders state set rLCDC to draw the background from vBGMap1 and turned the window off (LcdControl::window_enable),
+		// Which bg map the background is drawn from isn't fixed, rLCDC picks it (LcdControlRegister::bg_tile_map_1).
+		// The black borders state set rLCDC to draw the background from vBGMap1 and turned the window off (LcdControlRegister::window_enable),
 		// so the background comes from vBGMap1 here, which is also where transfer_bg_map copies the tile map to.
 		// Everything that moves in this state is a sprite, nothing scrolls:
 		// - the Game Freak logo and text: 16 sprites, OAM entries 24-39, using sprite palette 0 (rOBP0)

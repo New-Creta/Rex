@@ -9,9 +9,9 @@ namespace pokemon
 	// What works the same for every Game Boy game is in rex::gfx::Lcd
 
 	// The value the original game sets rLCDC to when it boots (rLCDC_DEFAULT in home/init.asm)
-	constexpr rex::gfx::LcdControl default_lcd_control()
+	constexpr rex::gfx::LcdControlRegister default_lcd_control()
 	{
-		rex::gfx::LcdControl lcdc{};
+		rex::gfx::LcdControlRegister lcdc{};
 		lcdc.bg_window_enable = true;       // the background and window are drawn
 		lcdc.sprites_enable = true;         // sprites are drawn
 		lcdc.tall_sprites = false;          // sprites are 8x8
@@ -22,7 +22,7 @@ namespace pokemon
 		lcdc.lcd_enable = true;             // the LCD is on
 		return lcdc;
 	}
-	constexpr rex::gfx::LcdControl g_lcdc_default = default_lcd_control();
+	constexpr rex::gfx::LcdControlRegister g_lcdc_default = default_lcd_control();
 
 	// ClearBgMap: fill a tile map with spaces, dstOffsetInVram is vBGMap0 or vBGMap1
 	void clear_bg_map(rex::gfx::Lcd& lcd, u16 dstOffsetInVram);

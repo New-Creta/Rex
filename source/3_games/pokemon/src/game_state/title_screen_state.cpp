@@ -121,7 +121,7 @@ namespace pokemon
 		// - Sprites are drawn on top of both. The player character and the Poké Ball in their hand are sprites, so they never scroll.
 		//
 		// Which bg map the background and the window are drawn from isn't fixed, rLCDC picks them:
-		// LcdControl::bg_tile_map_1 for the background and LcdControl::window_tile_map_1 for the window, each choosing vBGMap0 or vBGMap1.
+		// LcdControlRegister::bg_tile_map_1 for the background and LcdControlRegister::window_tile_map_1 for the window, each choosing vBGMap0 or vBGMap1.
 		// The title screen runs with g_lcdc_default (the fight scene sets it before the title screen starts) and never changes those bits,
 		// so here the background is drawn from vBGMap0 and the window from vBGMap1. Every mention of vBGMap0 and vBGMap1
 		// as "the background" and "the window" below relies on that.

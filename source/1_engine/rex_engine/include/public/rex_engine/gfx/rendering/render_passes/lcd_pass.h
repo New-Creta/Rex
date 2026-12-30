@@ -31,7 +31,7 @@ namespace rex
 
 		// Draws a full Game Boy frame (background, window and sprites) from an Lcd.
 		// The pixel shader decodes video memory, OAM and the Super Game Boy's attribute map the same way the LCD would.
-		// The registers are set right before every draw. A frame uses as many draw calls as there are register changes.
+		// The registers are set right before every draw. A frame uses as many draw calls as there are register changes + 1.
 		// Meaning if no register changes happen, a frame is drawn with a single draw. However if a scx change is done throughout
 		// the frame, the draw will be split, always limited with scissor rects.
 		//

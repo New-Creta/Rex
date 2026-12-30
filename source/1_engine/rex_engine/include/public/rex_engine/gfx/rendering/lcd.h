@@ -10,8 +10,11 @@ namespace rex
 {
 	namespace gfx
 	{
+		// LCD stands for Liquid Crystal Display, the type of screen the Game Boy has.
+		// The original games use the name for the screen and the hardware that draws to it, and so do we.
+		//
 		// The Game Boy's LCD draws a frame from video memory (tiles and tile maps),
-		// object attribute memory (sprites) and a handful of registers.
+		// object attribute memory (OAM, the sprites) and a handful of registers.
 		//
 		// Video memory and OAM keep their contents between frames, so the game only writes what it wants to change.
 		// All of it gets uploaded to the GPU every frame, whether it changed or not. See LcdPass for why.
@@ -136,7 +139,7 @@ namespace rex
 		// rLCDC ($FF40), LCD control. Every bit switches a part of the LCD on or off, or picks where it reads its data from.
 		// The bit fields are listed from bit 0 (the least significant bit) to bit 7.
 		// The compiler decides how bit fields are laid out in memory, so use to_byte to get the register as the Game Boy stores it instead of copying the struct's bytes
-		struct LcdControl
+		struct LcdControlRegister
 		{
 			// Bit 0: draw the background and the window. When cleared, both are white and only sprites show
 			bool bg_window_enable : 1;
@@ -172,13 +175,13 @@ namespace rex
 					| (lcd_enable            ? 1 << 7 : 0));
 			}
 		};
-		static_assert(sizeof(LcdControl) == 1, "rLCDC is a single byte");
+		static_assert(sizeof(LcdControlRegister) == 1, "rLCDC is a single byte");
 
-		inline bool operator==(const LcdControl& lhs, const LcdControl& rhs)
+		inline bool operator==(const LcdControlRegister& lhs, const LcdControlRegister& rhs)
 		{
 			return lhs.to_byte() == rhs.to_byte();
 		}
-		inline bool operator!=(const LcdControl& lhs, const LcdControl& rhs)
+		inline bool operator!=(const LcdControlRegister& lhs, const LcdControlRegister& rhs)
 		{
 			return !(lhs == rhs);
 		}
@@ -231,8 +234,8 @@ namespace rex
 		// The name of every register in the original games' code is mentioned first
 		struct LcdRegisters
 		{
-			// rLCDC: what the LCD draws and where it reads its data from, see LcdControl
-			LcdControl lcdc;
+			// rLCDC: what the LCD draws and where it reads its data from, see LcdControlRegister
+			LcdControlRegister lcdc;
 			// rSCY, background scroll Y: the row of the 256x256 pixel background tile map that's shown at the top of the screen. Wraps around
 			u8 scy;
 			// rSCX, background scroll X: the column of the 256x256 pixel background tile map that's shown at the left of the screen. Wraps around.
@@ -385,7 +388,7 @@ namespace rex
 			LcdRegisters registers() const;
 			// The changes of scx in the middle of the frame, from top to bottom. There's at most 1 per scanline
 			s32 num_scx_overrides() const;
-			const LcdScxWrite& scx_override(s32 idx) const;
+			LcdScxWrite scx_override(s32 idx) const;
 
 		private:
 			// Video memory as 1 array of bytes. The tile blocks and tile maps directly follow each other, see Vram

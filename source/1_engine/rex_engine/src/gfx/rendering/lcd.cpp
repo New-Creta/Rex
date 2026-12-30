@@ -210,7 +210,7 @@ namespace rex
 		{
 			return m_num_scx_writes;
 		}
-		const LcdScxWrite& Lcd::scx_override(s32 idx) const
+		LcdScxWrite Lcd::scx_override(s32 idx) const
 		{
 			REX_ASSERT_X(idx >= 0 && idx < m_num_scx_writes, "Write {} to scx doesn't exist", idx);
 			return m_scx_writes[idx];
