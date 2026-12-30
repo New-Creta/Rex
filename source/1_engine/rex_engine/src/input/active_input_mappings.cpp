@@ -60,15 +60,16 @@ namespace rex
 
 	void ActiveInputMappings::on_key_down(const KeyDown& ev)
 	{
-		// Mappings added by a callback don't receive this input
-		const s32 num_mappings = static_cast<s32>(m_mappings.size());
-
 		KeyState key_state{};
 		key_state.action.device = InputDeviceType::Keyboard;
 		key_state.action.data.key_code = ev.key();
 		key_state.ticks_pressed = ev.num_ticks();
 
 		m_is_dispatching = true;
+
+		// Get the count before dispatching, as we can dispatch twice (pressed and down)
+		// A mapping added by a pressed callback shouldn't receive the down of the same event
+		const s32 num_mappings = static_cast<s32>(m_mappings.size());
 
 		// The first frame of a press triggers both pressed and down
 		if (ev.num_ticks() == 0)
@@ -104,7 +105,10 @@ namespace rex
 
 	void ActiveInputMappings::dispatch(const KeyState& keyState, s32 numMappings)
 	{
-		// Index based as callbacks can add mappings, which can reallocate the vector
+		// Don't use iterators or a range-based for loop here
+		// handle_input calls user callbacks, which can add new mappings to m_mappings
+		// This can reallocate the vector, which would invalidate the iterators we're looping with
+		// An index stays valid, as new mappings are always added at the end
 		for (s32 idx = 0; idx < numMappings; ++idx)
 		{
 			InputMapping* mapping = m_mappings[idx];
