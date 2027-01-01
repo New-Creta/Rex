@@ -16,6 +16,8 @@ namespace pokemon
 
 	public:
 		StateTask(task_begin_func&& begin, task_tick_func&& tick, task_end_func&& end);
+		// The states are owned and destroyed through a pointer to this class
+		virtual ~StateTask() = default;
 
 		void begin();
 		GameState tick(s32 frameIdx);

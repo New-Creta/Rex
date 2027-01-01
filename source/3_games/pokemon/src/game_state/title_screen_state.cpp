@@ -2,7 +2,9 @@
 #include "pokemon/system/home_routines.h"
 
 #include "rex_engine/diagnostics/assert.h"
+#include "rex_engine/engine/asset_db.h"
 #include "rex_engine/filesystem/path.h"
+#include "rex_engine/input/active_input_mappings.h"
 #include "rex_engine/text_processing/json.h"
 
 #include "rex_std/chrono.h"
@@ -56,14 +58,21 @@ namespace pokemon
 		)
 		, m_ctx(ctx)
 		, m_program()
+		, m_input_mapping(rex::asset_db::instance()->load<rex::InputMapping>("Pokemon/inputs/intro.json"))
 		, m_title_mon(0)
 		, m_random_state(static_cast<u32>(rsl::chrono::steady_clock::now().time_since_epoch().count()) | 1)
 	{
 
 	}
 
+	TitleScreenState::~TitleScreenState()
+	{
+		stop_accepting_input();
+	}
+
 	void TitleScreenState::begin()
 	{
+		start_accepting_input();
 		load_title_mons();
 		build_program();
 	}
@@ -77,12 +86,22 @@ namespace pokemon
 	}
 	void TitleScreenState::end()
 	{
+		stop_accepting_input();
 		m_program.clear();
 
 		// Release the title mons, they're not needed outside of the title screen
 		rsl::vector<rsl::string>().swap(m_title_mons);
 		rsl::vector<rsl::string>().swap(m_starters);
 		rsl::string().swap(m_front_pic_dir);
+	}
+
+	void TitleScreenState::start_accepting_input()
+	{
+		rex::active_input_mappings::instance()->add("intro", m_input_mapping);
+	}
+	void TitleScreenState::stop_accepting_input()
+	{
+		rex::active_input_mappings::instance()->remove(m_input_mapping);
 	}
 
 	void TitleScreenState::load_title_mons()
@@ -105,7 +124,6 @@ namespace pokemon
 	{
 		rex::gfx::Lcd& lcd = m_ctx.lcd;
 		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
-		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
 		// DisplayTitleScreen, engine/movie/title.asm
@@ -351,7 +369,7 @@ namespace pokemon
 		// At this point the background shows the whole title screen with the mon, and the window is hidden.
 		program.add_label(g_title_loop_label);
 		// Step: show the screen for 200 frames, or stop the title screen as soon as the user presses Start or A (or Up+Select+B)
-		add_check_for_user_interruption(program, joypad, 200, g_title_finished_label);
+		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 200, g_title_finished_label);
 
 		// TitleScreenScrollInMon
 		// Step: slide the mon out to the left. Lines 72-135 (rows 9-16, the mon) are drawn with an increasing rSCX,
@@ -362,7 +380,7 @@ namespace pokemon
 		// The window also keeps the new mon out of sight while it's loaded into the background
 		program.add_instant([&lcd]() { lcd.set_window_y(0); });
 		// Step: wait a frame, or stop the title screen if the user presses Start or A
-		add_check_for_user_interruption(program, joypad, 1, g_title_finished_label);
+		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 1, g_title_finished_label);
 
 		// TitleScreenAnimateBallIfStarterOut
 		// Step: only when the mon that just slid out is one of the starters, the player character tosses the ball in their hand

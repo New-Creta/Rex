@@ -1,8 +1,8 @@
 #pragma once
 
 #include "pokemon/frame_program.h"
+#include "pokemon/system/game_input.h"
 #include "pokemon/system/gfx_library.h"
-#include "pokemon/system/joypad.h"
 #include "pokemon/system/palette_commands.h"
 #include "pokemon/system/screen_tile_map.h"
 
@@ -20,32 +20,30 @@ namespace pokemon
 		rex::gfx::Lcd& lcd;
 		// The tile map screens are built in, before it's copied to the LCD
 		ScreenTileMap& screen_tile_map;
-		Joypad& joypad;
+		// Queries the actions of an input mapping
+		const GameInput& input;
 		const GfxLibrary& gfx;
 		PaletteCommands& palettes;
 	};
 
-	// Poll the joypad and return true if the user wants to skip ahead
+	// Returns true if the user wants to skip ahead. The mapping needs to have a "skip" action, see inputs/intro.json
 	// See CheckForUserInterruption in home/overworld.asm: Up+Select+B, Start or A
-	inline bool poll_user_interruption(Joypad& joypad)
+	inline bool is_interrupted_by_user(const GameInput& input, const rex::InputMapping& mapping)
 	{
-		joypad.poll();
-
-		const u8 skip_combo = D_UP | SELECT | B_BUTTON;
-		return joypad.held() == skip_combo || (joypad.pressed() & (START | A_BUTTON)) != 0;
+		return input.is_pressed(mapping, "skip");
 	}
 
 	// CheckForUserInterruption: wait a number of frames, jumping to a label if the user interrupts
-	inline void add_check_for_user_interruption(FrameProgram& program, Joypad& joypad, s32 numFrames, rsl::string_view interruptedLabel)
+	inline void add_check_for_user_interruption(FrameProgram& program, const GameInput& input, const rex::InputMapping& mapping, s32 numFrames, rsl::string_view interruptedLabel)
 	{
-		program.add([&program, &joypad, numFrames, label = rsl::string(interruptedLabel)](s32 numFramesWaited)
+		program.add([&program, &input, &mapping, numFrames, label = rsl::string(interruptedLabel)](s32 numFramesWaited)
 			{
 				if (numFramesWaited == 0)
 				{
 					return StepResult::Wait;
 				}
 
-				if (poll_user_interruption(joypad))
+				if (is_interrupted_by_user(input, mapping))
 				{
 					program.jump(label);
 					return StepResult::Next;

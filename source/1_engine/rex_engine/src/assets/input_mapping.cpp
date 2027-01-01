@@ -1,7 +1,9 @@
 #include "rex_engine/assets/input_mapping.h"
 #include "rex_engine/engine/asset_db.h"
+#include "rex_engine/engine/engine.h"
 
 #include "rex_engine/diagnostics/log.h"
+#include "rex_engine/input/active_input_mappings.h"
 
 #include "rex_std/algorithm.h"
 #include "rex_std/utility.h"
@@ -14,6 +16,44 @@ namespace rex
 	{
 		// Binding ids start at 0, a handle with this id isn't bound to anything
 		constexpr s32 g_invalid_binding_id = -1;
+
+		// Returns if both actions use the same key or button, regardless of what triggers them
+		bool is_same_input(const InputAction& lhs, const InputAction& rhs)
+		{
+			return lhs.device == rhs.device && lhs.data.key_code == rhs.data.key_code;
+		}
+	}
+
+	//-------------------------------------------------------------------------
+	s32 InputCombo::find(const InputAction& input) const
+	{
+		for (s32 idx = 0; idx < num_inputs; ++idx)
+		{
+			if (is_same_input(inputs[idx], input))
+			{
+				return idx;
+			}
+		}
+
+		return -1;
+	}
+	bool InputCombo::is_same_as(const InputCombo& other) const
+	{
+		if (type != other.type || is_order_dependent != other.is_order_dependent || num_inputs != other.num_inputs)
+		{
+			return false;
+		}
+
+		for (s32 idx = 0; idx < num_inputs; ++idx)
+		{
+			const s32 other_idx = other.find(inputs[idx]);
+			if (other_idx == -1 || (is_order_dependent && other_idx != idx))
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	//-------------------------------------------------------------------------
@@ -84,7 +124,7 @@ namespace rex
 	//-------------------------------------------------------------------------
 	InputMapping::InputMapping(rsl::unordered_map<DebugStringID, ActionInputs>&& mappings)
 		: m_name_to_idx()
-		, m_action_inputs()
+		, m_actions()
 		, m_bindings()
 		, m_pending_bindings()
 		, m_next_binding_id(0)
@@ -92,31 +132,18 @@ namespace rex
 	{
 		for (const auto& [name, inputs] : mappings)
 		{
-			m_name_to_idx.emplace(name, static_cast<s32>(m_action_inputs.size()));
-			m_action_inputs.push_back(inputs);
+			m_name_to_idx.emplace(name, static_cast<s32>(m_actions.size()));
+			m_actions.push_back(Action{ inputs, ActionState{} });
 		}
 	}
 
 	void InputMapping::handle_input(const rex::KeyState& keyState)
 	{
-		m_is_dispatching = true;
+		// Update the states first, so callbacks that query them see the input that's being handled
+		update_action_states(keyState);
 
-		for (const Binding& binding : m_bindings)
-		{
-			// Bindings unbound while handling input have their id set to invalid
-			// and get removed afterwards, so the bindings don't move around while their callbacks are called
-			if (binding.id == g_invalid_binding_id)
-			{
-				continue;
-			}
-
-			if (m_action_inputs[binding.action_idx].is_triggered_by(keyState.action))
-			{
-				binding.callback(keyState);
-			}
-		}
-
-		m_is_dispatching = false;
+		dispatch(keyState);
+		
 		apply_pending_changes();
 	}
 
@@ -143,6 +170,243 @@ namespace rex
 		}
 
 		return InputBindingHandle(this, binding_id);
+	}
+
+	bool InputMapping::query_is_active() const
+	{
+		return active_input_mappings::instance()->is_active(this);
+	}
+
+	bool InputMapping::is_down(rsl::string_view name) const
+	{
+		const Action* action = find_queryable_action(name);
+		return action != nullptr && action->is_down();
+	}
+	bool InputMapping::is_pressed(rsl::string_view name) const
+	{
+		return is_pressed(name, engine::instance()->frame_info().index() - 1);
+	}
+	bool InputMapping::is_pressed(rsl::string_view name, card32 afterEngineFrame) const
+	{
+		const Action* action = find_queryable_action(name);
+		return action != nullptr && action->state.last_pressed_frame > afterEngineFrame;
+	}
+	bool InputMapping::is_released(rsl::string_view name) const
+	{
+		return is_released(name, engine::instance()->frame_info().index() - 1);
+	}
+	bool InputMapping::is_released(rsl::string_view name, card32 afterEngineFrame) const
+	{
+		const Action* action = find_queryable_action(name);
+		return action != nullptr && action->state.last_released_frame > afterEngineFrame;
+	}
+
+	bool InputMapping::Action::is_down() const
+	{
+		for (const bool is_pc_input_down : state.is_pc_input_down)
+		{
+			if (is_pc_input_down)
+			{
+				return true;
+			}
+		}
+
+		if (state.is_gamepad_input_down)
+		{
+			return true;
+		}
+
+		for (s32 idx = 0; idx < inputs.combos.size(); ++idx)
+		{
+			const rsl::optional<InputCombo>& combo = inputs.combos[idx];
+			if (combo.has_value() && state.combos[idx].num_inputs_down == combo.value().num_inputs)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	void InputMapping::reset_action_states()
+	{
+		for (Action& action : m_actions)
+		{
+			action.state = ActionState{};
+		}
+	}
+	void InputMapping::dispatch(const KeyState& keyState)
+	{
+		m_is_dispatching = true;
+
+		for (const Binding& binding : m_bindings)
+		{
+			// Bindings unbound while handling input have their id set to invalid
+			// and get removed afterwards, so the bindings don't move around while their callbacks are called
+			if (binding.id == g_invalid_binding_id)
+			{
+				continue;
+			}
+
+			if (m_actions[binding.action_idx].state.is_triggered)
+			{
+				binding.callback(keyState);
+			}
+		}
+
+		m_is_dispatching = false;
+	}
+
+	void InputMapping::update_action_states(const KeyState& keyState)
+	{
+		const card32 current_frame = engine::instance()->frame_info().index();
+		const InputAction& input = keyState.action;
+
+		for (Action& action : m_actions)
+		{
+			ActionState& state = action.state;
+
+			const bool was_down = action.is_down();
+
+			// A single input is enough to trigger the action, the combos only decide it if there's none.
+			// They still have to be updated either way, otherwise they'd miss that one of their inputs got pressed or released
+			const bool is_triggered_by_single_input = update_single_inputs(action, input);
+			const bool is_triggered_by_combo = update_combos(action, input);
+			state.is_triggered = is_triggered_by_single_input || is_triggered_by_combo;
+
+			const bool is_down = action.is_down();
+
+			// A key that was already held before the mapping became active only sends Down, which isn't a press
+			if (!was_down && is_down && input.type == InputActionType::Pressed)
+			{
+				state.last_pressed_frame = current_frame;
+			}
+			else if (was_down && !is_down)
+			{
+				state.last_released_frame = current_frame;
+			}
+		}
+	}
+
+	bool InputMapping::update_single_inputs(Action& action, const InputAction& input)
+	{
+		const ActionInputs& inputs = action.inputs;
+		ActionState& state = action.state;
+		const bool is_input_down = input.type != InputActionType::Up;
+		bool is_triggered = false;
+
+		// Every type changes if an input is down, but only the type it's mapped to triggers the action
+		for (s32 idx = 0; idx < inputs.pc_inputs.size(); ++idx)
+		{
+			if (inputs.pc_inputs[idx].has_value() && is_same_input(inputs.pc_inputs[idx].value(), input))
+			{
+				state.is_pc_input_down[idx] = is_input_down;
+				is_triggered |= inputs.pc_inputs[idx].value().type == input.type;
+			}
+		}
+		if (inputs.gamepad_input.has_value() && is_same_input(inputs.gamepad_input.value(), input))
+		{
+			state.is_gamepad_input_down = is_input_down;
+			is_triggered |= inputs.gamepad_input.value().type == input.type;
+		}
+
+		return is_triggered;
+	}
+
+	bool InputMapping::update_combos(Action& action, const InputAction& input)
+	{
+		const ActionInputs& inputs = action.inputs;
+		bool is_triggered = false;
+
+		for (s32 idx = 0; idx < inputs.combos.size(); ++idx)
+		{
+			if (!inputs.combos[idx].has_value())
+			{
+				continue;
+			}
+
+			const InputCombo& combo = inputs.combos[idx].value();
+			ActionState::ComboState& combo_state = action.state.combos[idx];
+
+			const bool was_combo_down = combo_state.num_inputs_down == combo.num_inputs;
+			update_combo_state(combo, combo_state, input);
+			const bool is_combo_down = combo_state.num_inputs_down == combo.num_inputs;
+
+			if (combo.type != input.type)
+			{
+				continue;
+			}
+
+			switch (combo.type)
+			{
+			case InputActionType::Pressed: is_triggered |= !was_combo_down && is_combo_down; break;
+			// Every held key sends its own input every engine frame.
+			// Only look at a single one, otherwise a combo of 3 keys would trigger 3 times per frame
+			case InputActionType::Down:    is_triggered |= is_combo_down && is_same_input(combo.inputs[combo.num_inputs - 1], input); break;
+			case InputActionType::Up:      is_triggered |= was_combo_down && !is_combo_down; break;
+			}
+		}
+
+		return is_triggered;
+	}
+
+	void InputMapping::update_combo_state(const InputCombo& combo, ActionState::ComboState& state, const InputAction& input)
+	{
+		const bool is_input_down = input.type != InputActionType::Up;
+
+		if (!combo.is_order_dependent)
+		{
+			// Any input of the combo can come next, so all of them have to be checked
+			const s32 input_idx = combo.find(input);
+			if (input_idx != -1 && state.is_input_down[input_idx] != is_input_down)
+			{
+				state.is_input_down[input_idx] = is_input_down;
+				state.num_inputs_down += is_input_down ? 1 : -1;
+			}
+
+			return;
+		}
+
+		if (is_input_down)
+		{
+			// Only the next input can advance the combo, so there's no need to look at the others.
+			// It has to be pressed at this point, already being held means it was pressed too early.
+			// There's nothing before the first input, so that one is allowed to be held already
+			const bool can_advance = input.type == InputActionType::Pressed || state.num_inputs_down == 0;
+			if (can_advance && state.num_inputs_down < combo.num_inputs && is_same_input(combo.inputs[state.num_inputs_down], input))
+			{
+				++state.num_inputs_down;
+			}
+
+			return;
+		}
+
+		// Releasing an input takes the combo back to that input, everything after it has to be pressed again
+		for (s32 idx = 0; idx < state.num_inputs_down; ++idx)
+		{
+			if (is_same_input(combo.inputs[idx], input))
+			{
+				state.num_inputs_down = idx;
+				return;
+			}
+		}
+	}
+
+	const InputMapping::Action* InputMapping::find_queryable_action(rsl::string_view name) const
+	{
+		if (!query_is_active())
+		{
+			return nullptr;
+		}
+
+		auto it = m_name_to_idx.find(DebugStringID::create(name));
+		if (it == m_name_to_idx.cend())
+		{
+			REX_ERROR(LogInputMapping, "'{}' is not a known mapping for '{}'", name, asset_db::instance()->asset_path(this));
+			return nullptr;
+		}
+
+		return &m_actions[it->value];
 	}
 
 	void InputMapping::unbind(s32 bindingId)

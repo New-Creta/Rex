@@ -2,7 +2,9 @@
 #include "pokemon/system/home_routines.h"
 
 #include "rex_engine/diagnostics/assert.h"
+#include "rex_engine/engine/asset_db.h"
 #include "rex_engine/filesystem/vfs.h"
+#include "rex_engine/input/active_input_mappings.h"
 
 namespace pokemon
 {
@@ -33,6 +35,7 @@ namespace pokemon
 		)
 		, m_ctx(ctx)
 		, m_program()
+		, m_input_mapping(rex::asset_db::instance()->load<rex::InputMapping>("Pokemon/inputs/intro.json"))
 		, m_gengar_tilemaps()
 		, m_base_coord_x(0)
 		, m_base_coord_y(0)
@@ -41,8 +44,14 @@ namespace pokemon
 
 	}
 
+	FightSceneState::~FightSceneState()
+	{
+		stop_accepting_input();
+	}
+
 	void FightSceneState::begin()
 	{
+		start_accepting_input();
 		load_gengar_tilemaps();
 		build_program();
 	}
@@ -56,7 +65,17 @@ namespace pokemon
 	}
 	void FightSceneState::end()
 	{
+		stop_accepting_input();
 		m_program.clear();
+	}
+
+	void FightSceneState::start_accepting_input()
+	{
+		rex::active_input_mappings::instance()->add("intro", m_input_mapping);
+	}
+	void FightSceneState::stop_accepting_input()
+	{
+		rex::active_input_mappings::instance()->remove(m_input_mapping);
 	}
 
 	void FightSceneState::load_gengar_tilemaps()
@@ -85,7 +104,6 @@ namespace pokemon
 	void FightSceneState::build_program()
 	{
 		rex::gfx::Lcd& lcd = m_ctx.lcd;
-		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
 		// PlayIntroScene, engine/movie/intro.asm
@@ -151,14 +169,14 @@ namespace pokemon
 		// Step, hop: the same hop back to the left
 		add_animate_intro_nidorino(animation2);
 		// Step: wait 10 frames, or skip to the end if the user presses Start or A
-		add_check_for_user_interruption(program, joypad, 10, g_intro_scene_end_label);
+		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 10, g_intro_scene_end_label);
 
 		// Step, hip: hop right again
 		add_animate_intro_nidorino(animation1);
 		// Step, hop: and back left
 		add_animate_intro_nidorino(animation2);
 		// Step: wait 30 frames, or skip to the end
-		add_check_for_user_interruption(program, joypad, 30, g_intro_scene_end_label);
+		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 30, g_intro_scene_end_label);
 
 		// raise
 		// Step: Gengar's second pose, raising its arm
@@ -166,7 +184,7 @@ namespace pokemon
 		// Step: Gengar moves 8 pixels left, away from Nidorino, by scrolling the background
 		add_intro_move_mon(8 / 2, MoveMon::GengarLeft);
 		// Step: wait 30 frames, or skip to the end
-		add_check_for_user_interruption(program, joypad, 30, g_intro_scene_end_label);
+		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 30, g_intro_scene_end_label);
 
 		// slash
 		// Step: Gengar's third pose, slashing
@@ -178,14 +196,14 @@ namespace pokemon
 		// Step, hip: Nidorino jumps away from the slash, 20 pixels up and back down while moving 24 pixels right
 		add_animate_intro_nidorino(animation3);
 		// Step: wait 30 frames, or skip to the end
-		add_check_for_user_interruption(program, joypad, 30, g_intro_scene_end_label);
+		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 30, g_intro_scene_end_label);
 
 		// Step: Gengar moves 8 pixels back left
 		add_intro_move_mon(8 / 2, MoveMon::GengarLeft);
 		// Step: Gengar back in its first pose
 		copy_tiles(0);
 		// Step: wait 60 frames, or skip to the end
-		add_check_for_user_interruption(program, joypad, 60, g_intro_scene_end_label);
+		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 60, g_intro_scene_end_label);
 
 		// Nidorino's first picture
 		set_base_tile(0);
@@ -194,14 +212,14 @@ namespace pokemon
 		// Step, hop: the same hop back to the right
 		add_animate_intro_nidorino(animation5);
 		// Step: wait 20 frames, or skip to the end
-		add_check_for_user_interruption(program, joypad, 20, g_intro_scene_end_label);
+		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 20, g_intro_scene_end_label);
 
 		// Nidorino's second picture
 		set_base_tile(g_num_nidorino_tiles);
 		// Step: Nidorino crouches, moving 4 pixels down
 		add_animate_intro_nidorino(animation6);
 		// Step: wait 30 frames, or skip to the end
-		add_check_for_user_interruption(program, joypad, 30, g_intro_scene_end_label);
+		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 30, g_intro_scene_end_label);
 
 		// lunge
 		// Nidorino's third picture
@@ -297,7 +315,7 @@ namespace pokemon
 		// IntroMoveMon: every step moves the mon 2 pixels, followed by CheckForUserInterruption with c = 2
 		m_program.add([this, numSteps, direction](s32 numFramesWaited)
 			{
-				if (numFramesWaited > 0 && poll_user_interruption(m_ctx.joypad))
+				if (numFramesWaited > 0 && is_interrupted_by_user(m_ctx.input, *m_input_mapping))
 				{
 					m_program.jump(g_intro_scene_end_label);
 					return StepResult::Next;

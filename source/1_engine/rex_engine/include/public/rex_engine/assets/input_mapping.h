@@ -19,18 +19,47 @@ namespace rex
 {
 	class InputMapping;
 
+	// Multiple inputs that have to be held at the same time to trigger an action
+	struct InputCombo
+	{
+		static constexpr s32 s_min_inputs = 2;
+		static constexpr s32 s_max_inputs = 4;
+
+		// When the combo triggers its action. This only matters for callbacks, not for queries
+		// - Pressed: once, when the combo gets completed
+		// - Down: every engine frame the combo is held
+		//   This can include the frame it's released, but always before Up
+		// - Up: once, when the first input of the combo is released
+		InputActionType type = InputActionType::Pressed;
+		// If true, the inputs have to be pressed in the order they're listed, while holding the previous ones.
+		// If false, they can be pressed in any order
+		bool is_order_dependent = false;
+		// Only the first num_inputs inputs are used, their own type is ignored
+		rsl::array<InputAction, s_max_inputs> inputs {};
+		s32 num_inputs = 0;
+
+		// Returns the index of the key or button in this combo, or -1 if it's not part of it
+		s32 find(const InputAction& input) const;
+		// Returns if the other combo gets triggered by the exact same input
+		bool is_same_as(const InputCombo& other) const;
+	};
+
 	// The inputs that can trigger an action
-	// An action can be triggered by at most 2 pc inputs (keyboard keys or mouse buttons) and 1 gamepad button
+	// An action can be triggered by at most 2 pc inputs (keyboard keys or mouse buttons), 1 gamepad button and 2 combos
+	// These are alternatives, any one of them is enough
 	struct ActionInputs
 	{
 		static constexpr s32 s_max_pc_inputs = 2;
+		static constexpr s32 s_max_combos = 2;
 
 		// Keyboard keys or mouse buttons
 		rsl::array<rsl::optional<InputAction>, s_max_pc_inputs> pc_inputs;
 		// Reserved for when gamepad input is supported, always empty for now
 		rsl::optional<InputAction> gamepad_input;
+		// An array of keys and buttons or gamepad input.
+		rsl::array<rsl::optional<InputCombo>, s_max_combos> combos;
 
-		// Returns if the input triggers this action
+		// Returns if the input triggers this action by itself, without a combo
 		bool is_triggered_by(const InputAction& input) const;
 	};
 
@@ -90,12 +119,104 @@ namespace rex
 		// A callback bound from within a callback doesn't receive the input that's being handled
 		[[nodiscard]] InputBindingHandle bind_action(rsl::string_view name, input_action_callback&& callback);
 
+		// Query the active input mappings to check if this mapping is one of them
+		bool query_is_active() const;
+
+		// Query the state of an action. These always return false if the mapping isn't active.
+		//
+		// Returns if the action is held. For a combo, that means all of its keys and buttons are held
+		bool is_down(rsl::string_view name) const;
+		// Returns if the action went down during the current engine frame.
+		// Only use this in code that runs every engine frame, code that doesn't would miss input. Use the overload below for that
+		// An input that was already held when the mapping became active doesn't count as pressed
+		bool is_pressed(rsl::string_view name) const;
+		// Returns if the action went down after the given engine frame, no matter if it's still down.
+		// Code that doesn't run every engine frame can pass the last engine frame it ran in, to see all input since then
+		bool is_pressed(rsl::string_view name, card32 afterEngineFrame) const;
+		// Returns if the action went up during the current engine frame.
+		// Only use this in code that runs every engine frame, just like is_pressed
+		bool is_released(rsl::string_view name) const;
+		// Returns if the action went up after the given engine frame, no matter if it's down again
+		bool is_released(rsl::string_view name, card32 afterEngineFrame) const;
+
 	private:
 		friend class InputBindingHandle;
+		friend class ActiveInputMappings;
 
+		// The state of an action, used for queries
+		struct ActionState
+		{
+			// Engine frames start at 0, so this is before all of them
+			static constexpr card32 s_never = -1;
+
+			struct ComboState
+			{
+				// The number of inputs that are down.
+				// For an order dependent combo, this is also the index of the input that has to be pressed next
+				s32 num_inputs_down = 0;
+				// Which inputs are down, has the same indices as the inputs of the combo.
+				// Not used by order dependent combos, for those it's always the first num_inputs_down inputs
+				rsl::array<bool, InputCombo::s_max_inputs> is_input_down {};
+			};
+
+			// Tracked per input, so releasing one doesn't release the action while another one is held.
+			// These have the same indices as the pc inputs and the combos of the action
+			rsl::array<bool, ActionInputs::s_max_pc_inputs> is_pc_input_down {};
+			bool is_gamepad_input_down = false;
+			rsl::array<ComboState, ActionInputs::s_max_combos> combos {};
+			// The engine frames in which the action last went down and up.
+			// We only store when it happened, it's up to the code that queries to decide how far it wants to look back
+			card32 last_pressed_frame = s_never;
+			card32 last_released_frame = s_never;
+			// If the input that's being handled triggers the callbacks of the action
+			bool is_triggered = false;
+		};
+
+		// A wrapper around an action's possible inputs
+		// and the state of those inputs
+		struct Action
+		{
+			// The inputs that trigger the action
+			ActionInputs inputs;
+			ActionState state;
+
+			// Returns if any of the inputs or combos is held
+			bool is_down() const;
+		};
+
+		// Called by the active input mappings when this mapping becomes active.
+		// The mapping didn't receive input while it was inactive, so its old state can't be trusted
+		void reset_action_states();
+
+		// Call the callbacks of all actions triggered by the input
+		void dispatch(const KeyState& keyState);
+
+		void update_action_states(const KeyState& keyState);
+		// Update which single inputs (the ones that aren't part of a combo) of the action are down.
+		// Returns if the input triggers the action by itself
+		static bool update_single_inputs(Action& action, const InputAction& input);
+		// Update the combos of the action. Returns if the input triggers any of them
+		static bool update_combos(Action& action, const InputAction& input);
+		// Update which inputs of the combo are down
+		static void update_combo_state(const InputCombo& combo, ActionState::ComboState& state, const InputAction& input);
+		// Returns null if the mapping isn't active or if there's no action with this name
+		const Action* find_queryable_action(rsl::string_view name) const;
+
+		// A binding connects an action to a single callback.
+		// An action can have zero or more bindings, one for each callback that's bound to it.
+		//
+		// Actions are reached from 2 sides:
+		// - Developers use the name of an action, to bind callbacks to it or to query its state
+		//     name -> action -> bind / query state
+		// - The engine uses the key or button that comes in, to call the callbacks of every action it triggers
+		//     key -> zero or more actions -> zero or more bindings each -> 1 callback each
+		//
+		// Queries don't need a binding, they read the state of the action directly
 		struct Binding
 		{
+			// Identifies the binding, so its handle can unbind it. Invalid if it got unbound while input was handled
 			s32 id;
+			// The action that triggers the callback, an index into the actions
 			s32 action_idx;
 			input_action_callback callback;
 		};
@@ -112,10 +233,9 @@ namespace rex
 		void apply_pending_changes();
 
 	private:
-		// The index of each action name, used to index into the action inputs
+		// The index of each action name, used to index into the actions
 		rsl::unordered_map<DebugStringID, s32> m_name_to_idx;
-		// The inputs of each action
-		rsl::vector<ActionInputs> m_action_inputs;
+		rsl::vector<Action> m_actions;
 		// All bound callbacks, in the order they're bound
 		rsl::vector<Binding> m_bindings;
 		// Callbacks bound while input was handled. They get added after the input is handled

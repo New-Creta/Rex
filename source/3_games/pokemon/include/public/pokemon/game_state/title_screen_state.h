@@ -14,12 +14,16 @@ namespace pokemon
 	{
 	public:
 		explicit TitleScreenState(GameContext& ctx);
+		~TitleScreenState() override;
 
 		void begin();
 		GameState tick(s32 frameIdx);
 		void end();
 
 	private:
+		void start_accepting_input();
+		void stop_accepting_input();
+
 		struct TitleScrollFrame
 		{
 			u8 scx;     // rSCX of the scanlines showing the title mon
@@ -51,6 +55,7 @@ namespace pokemon
 	private:
 		GameContext& m_ctx;
 		FrameProgram m_program;
+		rex::InputMapping* m_input_mapping;
 
 		// data/pokemon/title_mons.asm, only loaded while the title screen is active
 		rsl::vector<rsl::string> m_title_mons;

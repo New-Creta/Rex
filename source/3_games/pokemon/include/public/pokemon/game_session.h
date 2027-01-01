@@ -6,9 +6,8 @@
 #include "pokemon/state_task.h"
 #include "pokemon/game_context.h"
 
-#include "pokemon/system/frame_clock.h"
+#include "pokemon/system/game_input.h"
 #include "pokemon/system/gfx_library.h"
-#include "pokemon/system/joypad.h"
 #include "pokemon/system/palette_commands.h"
 #include "pokemon/system/screen_tile_map.h"
 #include "pokemon/system/super_game_boy.h"
@@ -33,6 +32,8 @@ namespace pokemon
     // Useful to call if you need to do some setup as part of the first frame
     // that you don't want to repeat in the update loop
     void post_init();
+    // Runs a Game Boy frame if enough time has passed since the last one.
+    // This way the game runs at the Game Boy's frame rate, even if the engine ticks faster
     void update();
 
   private:
@@ -56,14 +57,14 @@ namespace pokemon
     // The Game Boy systems, shared by all game states
     rex::gfx::Lcd m_lcd;
     ScreenTileMap m_screen_tile_map;
-    Joypad m_joypad;
+    GameInput m_input;
     GfxLibrary m_gfx;
     SuperGameBoy m_sgb;
     PaletteCommands m_palette_commands;
     GameContext m_ctx;
 
-    // Runs the game at the Game Boy's frame rate, regardless of the display's refresh rate
-    FrameClock m_clock;
+    // Game Boy frames that still need to run, based on the time that passed
+    f32 m_num_pending_frames;
 
     StateInfo m_state_info;
     // States are stored by pointer as they hand pointers to themselves to their StateTask

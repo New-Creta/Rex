@@ -14,12 +14,16 @@ namespace pokemon
 	{
 	public:
 		explicit FightSceneState(GameContext& ctx);
+		~FightSceneState() override;
 
 		void begin();
 		GameState tick(s32 frameIdx);
 		void end();
 
 	private:
+		void start_accepting_input();
+		void stop_accepting_input();
+
 		struct AnimationStep
 		{
 			s8 y;
@@ -57,6 +61,7 @@ namespace pokemon
 
 		GameContext& m_ctx;
 		FrameProgram m_program;
+		rex::InputMapping* m_input_mapping;
 
 		// The Gengar poses, 7x7 tile ids each (gfx/intro/gengar_*.tilemap)
 		rsl::array<rsl::array<rex::TileID, s_gengar_pose_size>, s_num_gengar_poses> m_gengar_tilemaps;

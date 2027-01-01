@@ -62,6 +62,7 @@ namespace rex
 		}
 
 		m_mappings.push_back(ActiveMapping{ name_id, mapping });
+		mapping->reset_action_states();
 	}
 
 	void ActiveInputMappings::remove(rsl::string_view name)

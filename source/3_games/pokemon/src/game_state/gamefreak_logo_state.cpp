@@ -1,5 +1,8 @@
 #include "pokemon/game_state/gamefreak_logo_state.h"
 
+#include "rex_engine/engine/asset_db.h"
+#include "rex_engine/input/active_input_mappings.h"
+
 namespace pokemon
 {
 	namespace lcd = rex::gfx::lcd;
@@ -85,13 +88,20 @@ namespace pokemon
 		)
 		, m_ctx(ctx)
 		, m_program()
+		, m_input_mapping(rex::asset_db::instance()->load<rex::InputMapping>("Pokemon/inputs/intro.json"))
 		, m_move_down_small_stars_oam_count(0)
 	{
 
 	}
 
+	GamefreakLogoState::~GamefreakLogoState()
+	{
+		stop_accepting_input();
+	}
+
 	void GamefreakLogoState::begin()
 	{
+		start_accepting_input();
 		build_program();
 	}
 	GameState GamefreakLogoState::tick(s32 /*frameIdx*/)
@@ -104,14 +114,23 @@ namespace pokemon
 	}
 	void GamefreakLogoState::end()
 	{
+		stop_accepting_input();
 		m_program.clear();
+	}
+
+	void GamefreakLogoState::start_accepting_input()
+	{
+		rex::active_input_mappings::instance()->add("intro", m_input_mapping);
+	}
+	void GamefreakLogoState::stop_accepting_input()
+	{
+		rex::active_input_mappings::instance()->remove(m_input_mapping);
 	}
 
 	void GamefreakLogoState::build_program()
 	{
 		rex::gfx::Lcd& lcd = m_ctx.lcd;
 		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
-		Joypad& joypad = m_ctx.joypad;
 		FrameProgram& program = m_program;
 
 		// AnimateShootingStar, engine/movie/splash.asm
@@ -143,7 +162,7 @@ namespace pokemon
 			{
 				if (numFramesWaited > 0)
 				{
-					if (poll_user_interruption(m_ctx.joypad))
+					if (is_interrupted_by_user(m_ctx.input, *m_input_mapping))
 					{
 						m_program.jump(g_shooting_star_interrupted_label);
 						return StepResult::Next;
@@ -186,7 +205,7 @@ namespace pokemon
 					lcd.set_registers(registers);
 				});
 			// Step: show the logo in these colours for 10 frames, or skip ahead if the user presses Start or A
-			add_check_for_user_interruption(program, joypad, 10, g_shooting_star_interrupted_label);
+			add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 10, g_shooting_star_interrupted_label);
 		}
 
 		// Step: copy 24 instances of the small stars OAM data into OAM entries 0-23.
@@ -234,7 +253,7 @@ namespace pokemon
 				// Step: move the falling stars down 1 pixel, and make the lower star of every star sprite blink by toggling 2 shades of rOBP1
 				program.add_instant([this]() { move_down_small_stars(); });
 				// Step: wait 3 frames, or skip ahead if the user presses Start or A
-				add_check_for_user_interruption(program, joypad, 3, g_shooting_star_interrupted_label);
+				add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 3, g_shooting_star_interrupted_label);
 			}
 
 			// Step: shift the existing OAM entries down to make room for the next wave.

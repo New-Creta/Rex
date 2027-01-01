@@ -1,6 +1,8 @@
 #include "pokemon/game_state/start_menu_state.h"
 
 #include "rex_engine/diagnostics/log.h"
+#include "rex_engine/engine/asset_db.h"
+#include "rex_engine/input/active_input_mappings.h"
 
 namespace pokemon
 {
@@ -10,7 +12,6 @@ namespace pokemon
 	{
 		constexpr rsl::string_view g_main_menu_loop_label = "MainMenu.mainMenuLoop";
 		constexpr rsl::string_view g_handle_menu_input_loop_label = "HandleMenuInput.loop1";
-		constexpr rsl::string_view g_exit_label = "MainMenu.exit";
 
 		constexpr u8 g_no_save_file = 1;
 	}
@@ -24,17 +25,20 @@ namespace pokemon
 		, m_ctx(ctx)
 		, m_program()
 		, m_next_state(GameState::StartMenu)
+		, m_input_mapping(rex::asset_db::instance()->load<rex::InputMapping>("Pokemon/inputs/start_menu.json"))
 		, m_save_file_status(g_no_save_file)
 		, m_current_menu_item(0)
 		, m_last_menu_item(0)
 		, m_max_menu_item(0)
 		, m_top_menu_item_x(0)
 		, m_top_menu_item_y(0)
-		, m_menu_watched_keys(0)
 		, m_tile_behind_cursor(constants::chars::space)
-		, m_menu_input_result(0)
 	{
 
+	}
+	StartMenuState::~StartMenuState()
+	{
+		stop_accepting_input();
 	}
 
 	void StartMenuState::begin()
@@ -46,13 +50,21 @@ namespace pokemon
 	{
 		m_program.run_frame();
 
-		return m_program.is_finished()
-			? m_next_state
-			: GameState::StartMenu;
+		return m_next_state;
 	}
 	void StartMenuState::end()
 	{
+		stop_accepting_input();
 		m_program.clear();
+	}
+
+	void StartMenuState::start_accepting_input()
+	{
+		rex::active_input_mappings::instance()->add("start_menu", m_input_mapping);
+	}
+	void StartMenuState::stop_accepting_input()
+	{
+		rex::active_input_mappings::instance()->remove(m_input_mapping);
 	}
 
 	void StartMenuState::build_program()
@@ -107,29 +119,21 @@ namespace pokemon
 				screen_tile_map.transfer_bg_map();
 
 				// Set up the menu for HandleMenuInput: the first item is selected, the cursor of the top item goes at (1, 2),
-				// A, B and Start finish the menu, and the items are 0 to m_max_menu_item.
+				// and the items are 0 to m_max_menu_item.
 				// Without a save file that's 0 (NEW GAME) and 1 (OPTION)
 				m_current_menu_item = 0;
 				m_last_menu_item = 0;
 				m_top_menu_item_x = 1;
 				m_top_menu_item_y = 2;
-				m_menu_watched_keys = A_BUTTON | B_BUTTON | START;
 				m_max_menu_item = m_save_file_status;
+
+				start_accepting_input();
 			});
 
-		// Steps: HandleMenuInput, move the cursor with Up and Down until A, B or Start is pressed
+		// Steps: HandleMenuInput, move the cursor until an item is confirmed.
 		add_handle_menu_input();
 
-		// Step: if B was pressed, go back to the title screen
-		program.add_instant([this]()
-			{
-				// if B was pressed, go back to the title screen
-				if (m_menu_input_result & B_BUTTON)
-				{
-					exit_to(GameState::TitleScreen);
-				}
-			});
-		// Step: A or Start was pressed, wait 20 frames
+		// Step: an item was confirmed, wait 20 frames
 		program.add_delay_frames(20);
 		// Step: act on the selected item
 		program.add_instant([this]()
@@ -153,59 +157,51 @@ namespace pokemon
 				REX_WARN(LogStartMenu, "The option menu is not implemented yet");
 				m_program.jump(g_main_menu_loop_label);
 			});
-
-		// The menu is done, tick() returns m_next_state once the program reaches its end
-		program.add_label(g_exit_label);
 	}
 
 	void StartMenuState::add_handle_menu_input()
 	{
 		FrameProgram& program = m_program;
 
-		// .loop1: every time the selected item changes, the program comes back here to move the cursor
-		program.add_label(g_handle_menu_input_loop_label);
-		// Step: put the cursor next to the selected item, removing it from the item it was next to
+		// Step: put the cursor next to the selected item
 		program.add_instant([this]() { place_menu_cursor(); });
+		// .loop1: every time the cursor moves, the program comes back here
+		program.add_label(g_handle_menu_input_loop_label);
 		// The Delay3 the original does after placing the cursor, kept so the timing matches
 		add_delay3(program);
 
-		// Step, .loop2: poll the joypad every frame until a key gets pressed.
-		// Up and Down change the selected item, staying within the items. Those keys aren't watched,
-		// so the program goes back to .loop1 to move the cursor. A watched key (A, B or Start) finishes the menu input
+		// Step, .loop2: check the input every frame, until an item is confirmed or the player returns to the title screen
 		program.add([this](s32)
 			{
-				// JoypadLowSensitivity
-				m_ctx.joypad.poll();
-				const u8 pressed = m_ctx.joypad.pressed();
-				if (pressed == 0)
+				if (m_ctx.input.is_pressed(*m_input_mapping, "return_to_title_screen"))
 				{
+					stop_accepting_input();
+					exit_to(GameState::TitleScreen);
 					return StepResult::Wait;
 				}
-
-				if (pressed & D_UP)
+				if (m_ctx.input.is_pressed(*m_input_mapping, "confirm"))
 				{
-					if (m_current_menu_item > 0)
-					{
-						--m_current_menu_item;
-					}
-				}
-				else if (pressed & D_DOWN)
-				{
-					if (m_current_menu_item + 1 <= m_max_menu_item)
-					{
-						++m_current_menu_item;
-					}
-				}
-
-				// does the menu care about any of the pressed keys?
-				if ((m_menu_watched_keys & pressed) == 0)
-				{
-					m_program.jump(g_handle_menu_input_loop_label);
+					stop_accepting_input();
 					return StepResult::Next;
 				}
 
-				m_menu_input_result = pressed;
-				return StepResult::Next;
+				if (m_ctx.input.is_pressed(*m_input_mapping, "move_cursor_up") && m_current_menu_item > 0)
+				{
+					--m_current_menu_item;
+				}
+				else if (m_ctx.input.is_pressed(*m_input_mapping, "move_cursor_down") && m_current_menu_item < m_max_menu_item)
+				{
+					++m_current_menu_item;
+				}
+
+				if (m_current_menu_item != m_last_menu_item)
+				{
+					place_menu_cursor();
+					// An action stays pressed for the whole frame, so wait for the next frame before checking the input again.
+					// Otherwise a single press could move the cursor more than once
+					m_program.jump(g_handle_menu_input_loop_label);
+				}
+				return StepResult::Wait;
 			});
 	}
 
@@ -231,6 +227,5 @@ namespace pokemon
 	void StartMenuState::exit_to(GameState nextState)
 	{
 		m_next_state = nextState;
-		m_program.jump(g_exit_label);
 	}
 }

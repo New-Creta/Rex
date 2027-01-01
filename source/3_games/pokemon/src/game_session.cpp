@@ -3,9 +3,13 @@
 #include "rex_engine/cmdline/cmdline.h"
 #include "rex_engine/diagnostics/assert.h"
 #include "rex_engine/diagnostics/log.h"
+#include "rex_engine/engine/engine.h"
+#include "rex_engine/frameinfo/frameinfo.h"
 
 #include "rex_engine/gfx/rendering/palettes.h"
 #include "rex_engine/gfx/rendering/scene_renderer_2d.h"
+
+#include "rex_std/algorithm.h"
 
 #include "pokemon/game_state/battle_state.h"
 #include "pokemon/game_state/blackborders_state.h"
@@ -24,6 +28,12 @@ namespace pokemon
 
 	namespace
 	{
+		// The Game Boy's CPU runs at 4194304 Hz and it takes 70224 cycles to draw a single frame
+		constexpr f32 g_gameboy_frames_per_second = 59.73f;
+
+		// The original game never skips a frame, if we hitch (eg. while loading), don't try to catch up with all the time that passed
+		constexpr f32 g_max_pending_frames = 4.0f;
+
 		// A state that finishes hands over to the next state within the same frame,
 		// the same way the original game's code flows from one routine into the next.
 		// No frame of the original game goes through this many states.
@@ -33,12 +43,12 @@ namespace pokemon
 	GameSession::GameSession()
 		: m_lcd()
 		, m_screen_tile_map(m_lcd)
-		, m_joypad()
+		, m_input()
 		, m_gfx()
 		, m_sgb(m_lcd)
 		, m_palette_commands(m_sgb)
-		, m_ctx{ m_lcd, m_screen_tile_map, m_joypad, m_gfx, m_palette_commands }
-		, m_clock()
+		, m_ctx{ m_lcd, m_screen_tile_map, m_input, m_gfx, m_palette_commands }
+		, m_num_pending_frames(0.0f)
 		, m_state_info()
 	{
 		init_globals();
@@ -57,11 +67,20 @@ namespace pokemon
 
 	void GameSession::update()
 	{
-		const s32 num_frames = m_clock.advance();
-		for (s32 i = 0; i < num_frames; ++i)
+		const rex::DeltaTime& delta_time = rex::engine::instance()->frame_info().delta_time();
+		m_num_pending_frames += delta_time.to_seconds() * g_gameboy_frames_per_second;
+		m_num_pending_frames = rsl::clamp_max(m_num_pending_frames, g_max_pending_frames);
+
+		if (m_num_pending_frames < 1.0f)
 		{
-			run_frame();
+			return;
 		}
+
+		// Never run more than 1 frame per update, otherwise all of them would see the same input.
+		// If there are more pending, the next updates catch up
+		m_num_pending_frames -= 1.0f;
+		run_frame();
+		m_input.end_frame();
 	}
 
 	void GameSession::init_globals()
