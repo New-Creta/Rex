@@ -2,7 +2,7 @@
 
 #include "rex_engine/assets/input_mapping.h"
 #include "rex_engine/diagnostics/log.h"
-#include "rex_engine/string/debug_string_id.h"
+#include "rex_engine/string/stringid.h"
 #include "rex_engine/text_processing/json.h"
 
 #include "rex_engine/input/input_action.h"
@@ -237,7 +237,7 @@ namespace rex
 		}
 
 		// Entries with the same name are alternatives for each other, any of them triggers the action
-		rsl::unordered_map<DebugStringID, ActionInputs> mappings;
+		rsl::unordered_map<StringID, ActionInputs> mappings;
 		s32 entry_idx = 0;
 		for (const rex::json::json& mapping : json_content)
 		{
@@ -256,13 +256,13 @@ namespace rex
 				continue;
 			}
 
-			const DebugStringID name_id = DebugStringID::create(name.value());
+			const StringID name_id = StringID::create(name.value());
 #ifdef REX_ENABLE_DEBUG_STRING
 			// The string pool returns the string that was first stored with this hash
 			// if that's a different string, the 2 names can't be told apart
-			if (name_id.string() != name.value())
+			if (name_id.debug_string() != name.value())
 			{
-				REX_ERROR(LogAssetLoader, "Input mapping name '{}' in '{}' has the same hash as '{}'. Rename one of them", name.value(), assetPath, name_id.string());
+				REX_ERROR(LogAssetLoader, "Input mapping name '{}' in '{}' has the same hash as '{}'. Rename one of them", name.value(), assetPath, name_id.debug_string());
 			}
 #endif
 

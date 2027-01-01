@@ -31,8 +31,10 @@ TEST_CASE("TEST - StringID - Creating of string id")
 
     REX_CHECK(sid.is_valid() == true);
     REX_CHECK(sid.operator bool() == true);
-    REX_CHECK(sid.string() == string);
-    REX_CHECK(sid.length() == string.length());
+#ifdef REX_ENABLE_DEBUG_STRING
+    REX_CHECK(sid.debug_string() == string);
+    REX_CHECK(sid.debug_string().length() == string.length());
+#endif
 
   }
 
@@ -42,8 +44,10 @@ TEST_CASE("TEST - StringID - Creating of string id")
 
     REX_CHECK(sid.is_valid() == true);
     REX_CHECK(sid.operator bool() == true);
-    REX_CHECK(sid.string() == string);
-    REX_CHECK(sid.length() == string.length());
+#ifdef REX_ENABLE_DEBUG_STRING
+    REX_CHECK(sid.debug_string() == string);
+    REX_CHECK(sid.debug_string().length() == string.length());
+#endif
   }
 	rex::string_pool::shutdown();
 }
@@ -57,11 +61,15 @@ TEST_CASE("TEST - StringID - equal comparison")
   rex::StringID sid2 = sid;
 
   REX_CHECK(sid.is_valid() == true);
-  REX_CHECK(sid.string() == string);
-  REX_CHECK(sid.length() == string.length());
+#ifdef REX_ENABLE_DEBUG_STRING
+  REX_CHECK(sid.debug_string() == string);
+  REX_CHECK(sid.debug_string().length() == string.length());
+#endif
   REX_CHECK(sid2.is_valid() == true);
-  REX_CHECK(sid2.string() == string);
-  REX_CHECK(sid2.length() == string.length());
+#ifdef REX_ENABLE_DEBUG_STRING
+  REX_CHECK(sid2.debug_string() == string);
+  REX_CHECK(sid2.debug_string().length() == string.length());
+#endif
   REX_CHECK(sid.value() == sid2.value());
   REX_CHECK(sid.operator u32() == sid2.operator u32());
 
@@ -78,11 +86,15 @@ TEST_CASE("TEST - StringID - not equal comparison")
   rex::StringID sid2 = rex::StringID::create(string2);
 
   REX_CHECK(sid.is_valid() == true);
-  REX_CHECK(sid.string() == string);
-  REX_CHECK(sid.length() == string.length());
+#ifdef REX_ENABLE_DEBUG_STRING
+  REX_CHECK(sid.debug_string() == string);
+  REX_CHECK(sid.debug_string().length() == string.length());
+#endif
   REX_CHECK(sid2.is_valid() == true);
-  REX_CHECK(sid2.string() == string2);
-  REX_CHECK(sid2.length() == string2.length());
+#ifdef REX_ENABLE_DEBUG_STRING
+  REX_CHECK(sid2.debug_string() == string2);
+  REX_CHECK(sid2.debug_string().length() == string2.length());
+#endif
   REX_CHECK(sid.value() != sid2.value());
   REX_CHECK(sid.operator u32() != sid2.operator u32());
 
@@ -107,8 +119,10 @@ TEST_CASE("TEST - StringID - hash collision")
     
     rex::StringID sid2 = rex::StringID::create(string2);
     REX_CHECK(sid2.is_valid() == true);
-    REX_CHECK(sid2.string() == string2);
-    REX_CHECK(sid2.length() == string2.length());
+#ifdef REX_ENABLE_DEBUG_STRING
+    REX_CHECK(sid2.debug_string() == string2);
+    REX_CHECK(sid2.debug_string().length() == string2.length());
+#endif
     REX_CHECK(sid.value() != sid2.value());
     REX_CHECK(sid.operator u32() != sid2.operator u32());
   }

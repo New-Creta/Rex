@@ -16,6 +16,7 @@ namespace rex
 	{
 		// Binding ids start at 0, a handle with this id isn't bound to anything
 		constexpr s32 g_invalid_binding_id = -1;
+		constexpr s32 g_invalid_action_idx = -1;
 
 		// Returns if both actions use the same key or button, regardless of what triggers them
 		bool is_same_input(const InputAction& lhs, const InputAction& rhs)
@@ -122,7 +123,7 @@ namespace rex
 	}
 
 	//-------------------------------------------------------------------------
-	InputMapping::InputMapping(rsl::unordered_map<DebugStringID, ActionInputs>&& mappings)
+	InputMapping::InputMapping(rsl::unordered_map<StringID, ActionInputs>&& mappings)
 		: m_name_to_idx()
 		, m_actions()
 		, m_bindings()
@@ -147,17 +148,16 @@ namespace rex
 		apply_pending_changes();
 	}
 
-	InputBindingHandle InputMapping::bind_action(rsl::string_view name, input_action_callback&& callback)
+	InputBindingHandle InputMapping::bind_action(const StringID& name, input_action_callback&& callback)
 	{
-		auto it = m_name_to_idx.find(DebugStringID::create(name));
-		if (it == m_name_to_idx.cend())
+		const s32 action_idx = find_action_idx(name);
+		if (action_idx == g_invalid_action_idx)
 		{
-			REX_ERROR(LogInputMapping, "'{}' is not a known mapping for '{}'", name, asset_db::instance()->asset_path(this));
 			return InputBindingHandle();
 		}
 
 		const s32 binding_id = m_next_binding_id++;
-		Binding binding{ binding_id, it->value, rsl::move(callback) };
+		Binding binding{ binding_id, action_idx, rsl::move(callback) };
 
 		// Adding to the bindings while their callbacks are called could reallocate them
 		if (m_is_dispatching)
@@ -177,25 +177,25 @@ namespace rex
 		return active_input_mappings::instance()->is_active(this);
 	}
 
-	bool InputMapping::is_down(rsl::string_view name) const
+	bool InputMapping::is_down(const StringID& name) const
 	{
 		const Action* action = find_queryable_action(name);
 		return action != nullptr && action->is_down();
 	}
-	bool InputMapping::is_pressed(rsl::string_view name) const
+	bool InputMapping::is_pressed(const StringID& name) const
 	{
 		return is_pressed(name, engine::instance()->frame_info().index() - 1);
 	}
-	bool InputMapping::is_pressed(rsl::string_view name, card32 afterEngineFrame) const
+	bool InputMapping::is_pressed(const StringID& name, card32 afterEngineFrame) const
 	{
 		const Action* action = find_queryable_action(name);
 		return action != nullptr && action->state.last_pressed_frame > afterEngineFrame;
 	}
-	bool InputMapping::is_released(rsl::string_view name) const
+	bool InputMapping::is_released(const StringID& name) const
 	{
 		return is_released(name, engine::instance()->frame_info().index() - 1);
 	}
-	bool InputMapping::is_released(rsl::string_view name, card32 afterEngineFrame) const
+	bool InputMapping::is_released(const StringID& name, card32 afterEngineFrame) const
 	{
 		const Action* action = find_queryable_action(name);
 		return action != nullptr && action->state.last_released_frame > afterEngineFrame;
@@ -392,21 +392,41 @@ namespace rex
 		}
 	}
 
-	const InputMapping::Action* InputMapping::find_queryable_action(rsl::string_view name) const
+	s32 InputMapping::find_action_idx(const StringID& name) const
+	{
+		auto it = m_name_to_idx.find(name);
+		if (it == m_name_to_idx.cend())
+		{
+			REX_ERROR(LogInputMapping, "'{}' is not a known mapping for '{}'", name, asset_db::instance()->asset_path(this));
+			return g_invalid_action_idx;
+		}
+
+#ifdef REX_ENABLE_DEBUG_STRING
+		// Compile time ids don't go through the string pool, so nothing checked yet if their hash is used by another name
+		if (it->key.debug_string() != name.debug_string())
+		{
+			REX_ERROR(LogInputMapping, "'{}' has the same hash as '{}' in '{}'. Rename one of them", name, it->key, asset_db::instance()->asset_path(this));
+			return g_invalid_action_idx;
+		}
+#endif
+
+		return it->value;
+	}
+
+	const InputMapping::Action* InputMapping::find_queryable_action(const StringID& name) const
 	{
 		if (!query_is_active())
 		{
 			return nullptr;
 		}
 
-		auto it = m_name_to_idx.find(DebugStringID::create(name));
-		if (it == m_name_to_idx.cend())
+		const s32 action_idx = find_action_idx(name);
+		if (action_idx == g_invalid_action_idx)
 		{
-			REX_ERROR(LogInputMapping, "'{}' is not a known mapping for '{}'", name, asset_db::instance()->asset_path(this));
 			return nullptr;
 		}
 
-		return &m_actions[it->value];
+		return &m_actions[action_idx];
 	}
 
 	void InputMapping::unbind(s32 bindingId)

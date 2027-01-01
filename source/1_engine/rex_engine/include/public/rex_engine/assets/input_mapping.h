@@ -5,7 +5,7 @@
 
 #include "rex_engine/input/input_action.h"
 #include "rex_engine/input/key_state.h"
-#include "rex_engine/string/debug_string_id.h"
+#include "rex_engine/string/stringid.h"
 
 #include "rex_std/array.h"
 #include "rex_std/functional.h"
@@ -101,15 +101,17 @@ namespace rex
 	{
 	public:
 		using input_action_callback = rsl::function<void(const KeyState&)>;
-		InputMapping(rsl::unordered_map<DebugStringID, ActionInputs>&& mappings);
+		InputMapping(rsl::unordered_map<StringID, ActionInputs>&& mappings);
 
 		// Handle an input event
 		// note we do not differentiate between pressed, down and up events
 		// the user should specify their mappings to be triggered on one of them
 		// and assign them to a binding
 		// example:
-		// m_on_press = input_mapping->bind_action("my_key_pressed", do_something_on_key_press());
-		// m_on_release = input_mapping->bind_action("my_key_released", do_something_on_key_release());
+		// constexpr StringID g_my_key_pressed = "my_key_pressed"_sid;
+		// constexpr StringID g_my_key_released = "my_key_released"_sid;
+		// m_on_press = input_mapping->bind_action(g_my_key_pressed, do_something_on_key_press());
+		// m_on_release = input_mapping->bind_action(g_my_key_released, do_something_on_key_release());
 		void handle_input(const KeyState& keyState);
 
 		// bind a callback to an action of this input mapping
@@ -117,7 +119,7 @@ namespace rex
 		// the callback stays bound for as long as the returned handle lives
 		// Callbacks can be bound and unbound from within a callback
 		// A callback bound from within a callback doesn't receive the input that's being handled
-		[[nodiscard]] InputBindingHandle bind_action(rsl::string_view name, input_action_callback&& callback);
+		[[nodiscard]] InputBindingHandle bind_action(const StringID& name, input_action_callback&& callback);
 
 		// Query the active input mappings to check if this mapping is one of them
 		bool query_is_active() const;
@@ -125,19 +127,19 @@ namespace rex
 		// Query the state of an action. These always return false if the mapping isn't active.
 		//
 		// Returns if the action is held. For a combo, that means all of its keys and buttons are held
-		bool is_down(rsl::string_view name) const;
+		bool is_down(const StringID& name) const;
 		// Returns if the action went down during the current engine frame.
 		// Only use this in code that runs every engine frame, code that doesn't would miss input. Use the overload below for that
 		// An input that was already held when the mapping became active doesn't count as pressed
-		bool is_pressed(rsl::string_view name) const;
+		bool is_pressed(const StringID& name) const;
 		// Returns if the action went down after the given engine frame, no matter if it's still down.
 		// Code that doesn't run every engine frame can pass the last engine frame it ran in, to see all input since then
-		bool is_pressed(rsl::string_view name, card32 afterEngineFrame) const;
+		bool is_pressed(const StringID& name, card32 afterEngineFrame) const;
 		// Returns if the action went up during the current engine frame.
 		// Only use this in code that runs every engine frame, just like is_pressed
-		bool is_released(rsl::string_view name) const;
+		bool is_released(const StringID& name) const;
 		// Returns if the action went up after the given engine frame, no matter if it's down again
-		bool is_released(rsl::string_view name, card32 afterEngineFrame) const;
+		bool is_released(const StringID& name, card32 afterEngineFrame) const;
 
 	private:
 		friend class InputBindingHandle;
@@ -199,8 +201,10 @@ namespace rex
 		static bool update_combos(Action& action, const InputAction& input);
 		// Update which inputs of the combo are down
 		static void update_combo_state(const InputCombo& combo, ActionState::ComboState& state, const InputAction& input);
+		// Returns the index of the action, or -1 if there's no action with this name
+		s32 find_action_idx(const StringID& name) const;
 		// Returns null if the mapping isn't active or if there's no action with this name
-		const Action* find_queryable_action(rsl::string_view name) const;
+		const Action* find_queryable_action(const StringID& name) const;
 
 		// A binding connects an action to a single callback.
 		// An action can have zero or more bindings, one for each callback that's bound to it.
@@ -234,7 +238,7 @@ namespace rex
 
 	private:
 		// The index of each action name, used to index into the actions
-		rsl::unordered_map<DebugStringID, s32> m_name_to_idx;
+		rsl::unordered_map<StringID, s32> m_name_to_idx;
 		rsl::vector<Action> m_actions;
 		// All bound callbacks, in the order they're bound
 		rsl::vector<Binding> m_bindings;

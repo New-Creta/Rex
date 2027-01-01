@@ -34,7 +34,7 @@ namespace rex
 			return;
 		}
 
-		const DebugStringID name_id = DebugStringID::create(name);
+		const StringID name_id = StringID::create(name);
 		for (const ActiveMapping& active_mapping : m_mappings)
 		{
 			// Removed while input is being handled, so its name can be used again
@@ -67,7 +67,7 @@ namespace rex
 
 	void ActiveInputMappings::remove(rsl::string_view name)
 	{
-		const DebugStringID name_id = DebugStringID::create(name);
+		const StringID name_id = StringID::create(name);
 		for (s32 idx = 0; idx < static_cast<s32>(m_mappings.size()); ++idx)
 		{
 			// The name can also be found on a mapping that's already removed while input is being handled

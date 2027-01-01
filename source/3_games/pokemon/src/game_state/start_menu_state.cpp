@@ -173,23 +173,23 @@ namespace pokemon
 		// Step, .loop2: check the input every frame, until an item is confirmed or the player returns to the title screen
 		program.add([this](s32)
 			{
-				if (m_ctx.input.is_pressed(*m_input_mapping, "return_to_title_screen"))
+				if (m_ctx.input.is_pressed(*m_input_mapping, input_actions::g_return_to_title_screen))
 				{
 					stop_accepting_input();
 					exit_to(GameState::TitleScreen);
 					return StepResult::Wait;
 				}
-				if (m_ctx.input.is_pressed(*m_input_mapping, "confirm"))
+				if (m_ctx.input.is_pressed(*m_input_mapping, input_actions::g_confirm))
 				{
 					stop_accepting_input();
 					return StepResult::Next;
 				}
 
-				if (m_ctx.input.is_pressed(*m_input_mapping, "move_cursor_up") && m_current_menu_item > 0)
+				if (m_ctx.input.is_pressed(*m_input_mapping, input_actions::g_move_cursor_up) && m_current_menu_item > 0)
 				{
 					--m_current_menu_item;
 				}
-				else if (m_ctx.input.is_pressed(*m_input_mapping, "move_cursor_down") && m_current_menu_item < m_max_menu_item)
+				else if (m_ctx.input.is_pressed(*m_input_mapping, input_actions::g_move_cursor_down) && m_current_menu_item < m_max_menu_item)
 				{
 					++m_current_menu_item;
 				}

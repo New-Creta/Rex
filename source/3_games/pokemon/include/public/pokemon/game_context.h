@@ -30,7 +30,7 @@ namespace pokemon
 	// See CheckForUserInterruption in home/overworld.asm: Up+Select+B, Start or A
 	inline bool is_interrupted_by_user(const GameInput& input, const rex::InputMapping& mapping)
 	{
-		return input.is_pressed(mapping, "skip");
+		return input.is_pressed(mapping, input_actions::g_skip);
 	}
 
 	// CheckForUserInterruption: wait a number of frames, jumping to a label if the user interrupts

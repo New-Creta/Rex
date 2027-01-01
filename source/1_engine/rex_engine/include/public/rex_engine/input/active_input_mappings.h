@@ -3,7 +3,7 @@
 #include "rex_engine/engine/globals.h"
 #include "rex_engine/engine/types.h"
 #include "rex_engine/event_system/event_system.h"
-#include "rex_engine/string/debug_string_id.h"
+#include "rex_engine/string/stringid.h"
 
 #include "rex_std/string_view.h"
 #include "rex_std/vector.h"
@@ -47,7 +47,7 @@ namespace rex
 	private:
 		struct ActiveMapping
 		{
-			DebugStringID name;
+			StringID name;
 			InputMapping* mapping;
 		};
 
