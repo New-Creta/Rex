@@ -61,7 +61,7 @@ namespace rex
 			}
 		}
 
-		m_mappings.push_back(ActiveMapping{ name_id, mapping });
+		m_mappings.push_back(ActiveMapping{ name_id, mapping, {} });
 		mapping->reset_action_states();
 	}
 
@@ -109,63 +109,133 @@ namespace rex
 
 	void ActiveInputMappings::on_key_down(const KeyDown& ev)
 	{
-		KeyState key_state{};
-		key_state.action.device = InputDeviceType::Keyboard;
-		key_state.action.data.key_code = ev.key();
-		key_state.ticks_pressed = ev.num_ticks();
-
 		m_is_dispatching = true;
-
-		// Get the count before dispatching, as we can dispatch twice (pressed and down)
-		// A mapping added by a pressed callback shouldn't receive the down of the same event
-		const s32 num_mappings = static_cast<s32>(m_mappings.size());
-
-		// The first frame of a press triggers both pressed and down
 		if (ev.num_ticks() == 0)
 		{
-			key_state.action.type = InputActionType::Pressed;
-			dispatch(key_state, num_mappings);
+			press_key(ev.key());
 		}
-
-		key_state.action.type = InputActionType::Down;
-		dispatch(key_state, num_mappings);
-
+		else
+		{
+			hold_key(ev.key(), ev.num_ticks());
+		}
 		m_is_dispatching = false;
+
 		remove_inactive_mappings();
 	}
 
 	void ActiveInputMappings::on_key_up(const KeyUp& ev)
 	{
-		// Mappings added by a callback don't receive this input
-		const s32 num_mappings = static_cast<s32>(m_mappings.size());
-
-		KeyState key_state{};
-		key_state.action.device = InputDeviceType::Keyboard;
-		key_state.action.type = InputActionType::Up;
-		key_state.action.data.key_code = ev.key();
-		key_state.ticks_pressed = -1;
-
 		m_is_dispatching = true;
-		dispatch(key_state, num_mappings);
+		release_key(ev.key());
 		m_is_dispatching = false;
 
 		remove_inactive_mappings();
 	}
 
-	void ActiveInputMappings::dispatch(const KeyState& keyState, s32 numMappings)
+	// Don't use iterators or a range-based for loop in the functions below
+	// Sending input calls user callbacks, which can add new mappings to m_mappings
+	// This can reallocate the vector, which would invalidate the iterators we're looping with
+	// An index stays valid, as new mappings are always added at the end.
+	// We loop from the end to the start, so those new mappings don't receive the input that's being handled
+
+	void ActiveInputMappings::press_key(KeyCode key)
 	{
-		// Don't use iterators or a range-based for loop here
-		// handle_input calls user callbacks, which can add new mappings to m_mappings
-		// This can reallocate the vector, which would invalidate the iterators we're looping with
-		// An index stays valid, as new mappings are always added at the end
-		for (s32 idx = 0; idx < numMappings; ++idx)
+		for (s32 idx = static_cast<s32>(m_mappings.size()) - 1; idx >= 0; --idx)
 		{
-			InputMapping* mapping = m_mappings[idx].mapping;
-			if (mapping != nullptr)
+			if (m_mappings[idx].mapping == nullptr)
 			{
-				mapping->handle_input(keyState);
+				continue;
+			}
+
+			m_mappings[idx].held_keys.push_back(key);
+
+			// The first frame of a press triggers both pressed and down.
+			// Send both before going to the next mapping. If this one gets removed by a pressed callback,
+			// it still has to swallow the down
+			const bool is_swallowed = send_input(idx, key, InputActionType::Pressed, 0);
+			send_input(idx, key, InputActionType::Down, 0);
+
+			if (is_swallowed)
+			{
+				return;
 			}
 		}
+	}
+
+	void ActiveInputMappings::hold_key(KeyCode key, s32 numTicks)
+	{
+		InputAction input{};
+		input.device = InputDeviceType::Keyboard;
+		input.type = InputActionType::Down;
+		input.data.key_code = key;
+
+		// A press goes from top to bottom until it's swallowed.
+		// So if a mapping uses the key but didn't receive the press, while one below it did, it got added after the press
+		bool is_taken_over = false;
+		for (s32 idx = static_cast<s32>(m_mappings.size()) - 1; idx >= 0; --idx)
+		{
+			if (m_mappings[idx].mapping == nullptr)
+			{
+				continue;
+			}
+
+			const rsl::vector<KeyCode>& held_keys = m_mappings[idx].held_keys;
+			bool mapping_has_not_received_press_event = rsl::find(held_keys.cbegin(), held_keys.cend(), key) == held_keys.cend();
+			if (mapping_has_not_received_press_event)
+			{
+				is_taken_over |= m_mappings[idx].mapping->uses_input(input);
+			}
+			else if (is_taken_over)
+			{
+				stop_holding(idx, key);
+				send_input(idx, key, InputActionType::Up, -1);
+			}
+			else
+			{
+				send_input(idx, key, InputActionType::Down, numTicks);
+			}
+		}
+	}
+
+	void ActiveInputMappings::release_key(KeyCode key)
+	{
+		for (s32 idx = static_cast<s32>(m_mappings.size()) - 1; idx >= 0; --idx)
+		{
+			if (stop_holding(idx, key))
+			{
+				send_input(idx, key, InputActionType::Up, -1);
+			}
+		}
+	}
+
+	bool ActiveInputMappings::send_input(s32 idx, KeyCode key, InputActionType type, s32 ticksPressed)
+	{
+		InputMapping* mapping = m_mappings[idx].mapping;
+		if (mapping == nullptr)
+		{
+			return false;
+		}
+
+		KeyState key_state{};
+		key_state.action.device = InputDeviceType::Keyboard;
+		key_state.action.type = type;
+		key_state.action.data.key_code = key;
+		key_state.ticks_pressed = ticksPressed;
+
+		return mapping->handle_input(key_state);
+	}
+
+	bool ActiveInputMappings::stop_holding(s32 idx, KeyCode key)
+	{
+		rsl::vector<KeyCode>& held_keys = m_mappings[idx].held_keys;
+		auto it = rsl::find(held_keys.begin(), held_keys.end(), key);
+		if (it == held_keys.end())
+		{
+			return false;
+		}
+
+		held_keys.erase(it);
+		return true;
 	}
 
 	void ActiveInputMappings::remove_at(s32 idx)

@@ -59,7 +59,11 @@ namespace rex
 		// An array of keys and buttons or gamepad input.
 		rsl::array<rsl::optional<InputCombo>, s_max_combos> combos;
 
-		// Returns if the input triggers this action by itself, without a combo
+		// Returns if the input triggers this action by itself, without a combo.
+		// The type has to match as well, an action that's mapped to the press of a key isn't triggered by its release.
+		//
+		// This is not the same as InputMapping::uses_input, which ignores the type.
+		// The same key can be mapped to an action twice with a different type, so the loader needs the type to find duplicates
 		bool is_triggered_by(const InputAction& input) const;
 	};
 
@@ -112,7 +116,9 @@ namespace rex
 		// constexpr StringID g_my_key_released = "my_key_released"_sid;
 		// m_on_press = input_mapping->bind_action(g_my_key_pressed, do_something_on_key_press());
 		// m_on_release = input_mapping->bind_action(g_my_key_released, do_something_on_key_release());
-		void handle_input(const KeyState& keyState);
+		//
+		// Returns if this mapping uses the input, see uses_input
+		bool handle_input(const KeyState& keyState);
 
 		// bind a callback to an action of this input mapping
 		// an action can have multiple callbacks bound to it, they get called in the order they're bound
@@ -130,7 +136,7 @@ namespace rex
 		bool is_down(const StringID& name) const;
 		// Returns if the action went down during the current engine frame.
 		// Only use this in code that runs every engine frame, code that doesn't would miss input. Use the overload below for that
-		// An input that was already held when the mapping became active doesn't count as pressed
+		// An input that was already held when the mapping became active is ignored, until it's released and pressed again
 		bool is_pressed(const StringID& name) const;
 		// Returns if the action went down after the given engine frame, no matter if it's still down.
 		// Code that doesn't run every engine frame can pass the last engine frame it ran in, to see all input since then
@@ -189,6 +195,16 @@ namespace rex
 		// Called by the active input mappings when this mapping becomes active.
 		// The mapping didn't receive input while it was inactive, so its old state can't be trusted
 		void reset_action_states();
+
+		// Returns if an action of this mapping uses the key or button, no matter when it's triggered or if anything is bound to it.
+		// Inputs of a combo only count while the entire combo is held.
+		//
+		// This is not the same as ActionInputs::is_triggered_by, which only returns true if the type matches as well.
+		// This decides if the mapping swallows a key, and a key has to be swallowed as a whole.
+		// eg. if the menu uses the press of 'W' and the player moves while 'W' is down,
+		// checking the type would only swallow the press and the player would still move.
+		// It also needs to know which combos are held, which is state of the mapping that ActionInputs doesn't have
+		bool uses_input(const InputAction& input) const;
 
 		// Call the callbacks of all actions triggered by the input
 		void dispatch(const KeyState& keyState);

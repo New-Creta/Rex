@@ -138,14 +138,19 @@ namespace rex
 		}
 	}
 
-	void InputMapping::handle_input(const rex::KeyState& keyState)
+	bool InputMapping::handle_input(const rex::KeyState& keyState)
 	{
 		// Update the states first, so callbacks that query them see the input that's being handled
 		update_action_states(keyState);
 
+		// Check this before calling the callbacks, as those can reset the states by activating the mapping again
+		const bool is_used = uses_input(keyState.action);
+
 		dispatch(keyState);
-		
+
 		apply_pending_changes();
+
+		return is_used;
 	}
 
 	InputBindingHandle InputMapping::bind_action(const StringID& name, input_action_callback&& callback)
@@ -235,6 +240,37 @@ namespace rex
 			action.state = ActionState{};
 		}
 	}
+	bool InputMapping::uses_input(const InputAction& input) const
+	{
+		for (const Action& action : m_actions)
+		{
+			for (const rsl::optional<InputAction>& pc_input : action.inputs.pc_inputs)
+			{
+				if (pc_input.has_value() && is_same_input(pc_input.value(), input))
+				{
+					return true;
+				}
+			}
+
+			if (action.inputs.gamepad_input.has_value() && is_same_input(action.inputs.gamepad_input.value(), input))
+			{
+				return true;
+			}
+
+			for (s32 idx = 0; idx < action.state.combos.size(); ++idx)
+			{
+				const rsl::optional<InputCombo>& combo = action.inputs.combos[idx];
+				if (combo.has_value() && 
+					action.state.combos[idx].num_inputs_down == combo.value().num_inputs && // Are the keys that are currently down the keys needed for the combo
+					combo.value().find(input) != -1) // is the input part of the input to trigger the combo?
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
 	void InputMapping::dispatch(const KeyState& keyState)
 	{
 		m_is_dispatching = true;
@@ -276,8 +312,7 @@ namespace rex
 
 			const bool is_down = action.is_down();
 
-			// A key that was already held before the mapping became active only sends Down, which isn't a press
-			if (!was_down && is_down && input.type == InputActionType::Pressed)
+			if (!was_down && is_down)
 			{
 				state.last_pressed_frame = current_frame;
 			}
@@ -370,10 +405,8 @@ namespace rex
 		if (is_input_down)
 		{
 			// Only the next input can advance the combo, so there's no need to look at the others.
-			// It has to be pressed at this point, already being held means it was pressed too early.
-			// There's nothing before the first input, so that one is allowed to be held already
-			const bool can_advance = input.type == InputActionType::Pressed || state.num_inputs_down == 0;
-			if (can_advance && state.num_inputs_down < combo.num_inputs && is_same_input(combo.inputs[state.num_inputs_down], input))
+			// It has to be pressed at this point, already being held means it was pressed too early
+			if (input.type == InputActionType::Pressed && state.num_inputs_down < combo.num_inputs && is_same_input(combo.inputs[state.num_inputs_down], input))
 			{
 				++state.num_inputs_down;
 			}
