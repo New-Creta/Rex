@@ -36,10 +36,10 @@ namespace rex
 
   } // namespace internal
 
-	CommandLineArgument::CommandLineArgument(rsl::string_view name, rsl::string_view desc, rsl::string_view filename)
+	CommandLineArgument::CommandLineArgument(rsl::string_view name, rsl::string_view desc, rsl::string_view moduleName)
 		: name(name)
 		, desc(desc)
-		, filename(filename)
+		, module_name(moduleName)
 	{
     
 	}
@@ -92,7 +92,7 @@ namespace rex
 
     for (const CommandLineArgument& cmd : m_allowed_arguments)
     {
-      project_to_arguments[cmd.filename].push_back(cmd);
+      project_to_arguments[cmd.module_name].push_back(cmd);
     }
 
     for (auto& [project, cmds] : project_to_arguments)
@@ -138,7 +138,7 @@ namespace rex
   {
     for (const CommandLineArgument& arg : internal::g_hardcoded_cmd_args)
     {
-      m_allowed_arguments.emplace_back(arg.name, arg.desc, arg.filename);
+      m_allowed_arguments.emplace_back(arg.name, arg.desc, arg.module_name);
     }
   }
 
@@ -257,7 +257,7 @@ namespace rex
     if (already_added)
     {
       REX_WARN(LogEngine, "This executable already has an argument for \"{}\".", argument);
-      REX_WARN(LogEngine, "Original file with argument: {}", it->filename);
+      REX_WARN(LogEngine, "Original file with argument: {}", it->module_name);
       REX_WARN(LogEngine, "Argument also found in: {}", filepath);
     }
 

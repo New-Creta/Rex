@@ -12,9 +12,9 @@ namespace rex
 	public:
 		CommandLineArgument(rsl::string_view name, rsl::string_view desc, rsl::string_view filename);
 
-		rsl::string_view name;
-		rsl::string_view desc;
-		rsl::string_view filename; // the filename from where the commandline arg was loaded from
+		rsl::string name;
+		rsl::string desc;
+		rsl::string_view module_name;
 	};
 
   class CommandLine
