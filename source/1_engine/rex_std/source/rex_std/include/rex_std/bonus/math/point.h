@@ -141,10 +141,10 @@ namespace rsl
       return os << "(x: " << point.x << ", y: " << point.y << ")";
     }
 
-    using pointu8 = point<int8>;
-    using pointu16 = point<int16>;
-    using pointu32 = point<int32>;
-    using pointu64 = point<int64>;
+    using pointu8 = point<uint8>;
+    using pointu16 = point<uint16>;
+    using pointu32 = point<uint32>;
+    using pointu64 = point<uint64>;
 
     using pointi8  = point<int8>;
     using pointi16 = point<int16>;
