@@ -9,51 +9,38 @@ namespace pokemon
 	namespace
 	{
 		// The black bars are shown for 64 frames before the shooting star starts
-		constexpr s32 g_black_borders_finished_frame = 64;
+		constexpr s32 g_num_black_borders_frames = 64;
 	}
 
 	BlackBordersState::BlackBordersState(GameContext& ctx)
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
-		, m_ctx(ctx)
+		: m_ctx(ctx)
 	{
 
 	}
 
-	void BlackBordersState::begin()
+	void BlackBordersState::build_program(FrameProgram& program)
 	{
+		// Step: draw the black bars and load the graphics of the intro
+		program.add_instant([this]()
+			{
+				rex::gfx::Lcd& lcd = m_ctx.lcd;
 
+				lcd.disable_lcd();
+				intro_draw_black_bars();
+				load_intro_graphics();
+				lcd.enable_lcd();
+
+				rex::gfx::LcdRegisters registers = lcd.registers();
+				registers.lcdc.window_enable = false;
+				registers.lcdc.bg_tile_map_1 = true;
+				lcd.set_registers(registers);
+			});
+		// Step: show only the black bars for a while
+		program.add_delay_frames(g_num_black_borders_frames);
 	}
-	GameState BlackBordersState::tick(s32 frameIdx)
+	GameState BlackBordersState::next_state() const
 	{
-		if (frameIdx == 0)
-		{
-			rex::gfx::Lcd& lcd = m_ctx.lcd;
-
-			lcd.disable_lcd();
-			intro_draw_black_bars();
-			load_intro_graphics();
-			lcd.enable_lcd();
-
-			rex::gfx::LcdRegisters registers = lcd.registers();
-			registers.lcdc.window_enable = false;
-			registers.lcdc.bg_tile_map_1 = true;
-			lcd.set_registers(registers);
-		}
-
-		if (frameIdx == g_black_borders_finished_frame)
-		{
-			return GameState::GamefreakLogo;
-		}
-
-		return GameState::BlackBorders;
-	}
-	void BlackBordersState::end()
-	{
-
+		return GameState::GamefreakLogo;
 	}
 
 	void BlackBordersState::intro_draw_black_bars()

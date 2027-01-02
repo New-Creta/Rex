@@ -40,14 +40,14 @@ namespace pokemon
 		// so this is what makes changes to the tile map show up.
 		// Call it after changing the tile map, wherever the original game sets hAutoBGTransferEnabled or relies on it being set.
 		// The original copies a third of the tile map per frame and waits 3 frames for all of it to arrive (Delay3).
-		// Here it's copied at once, the Delay3 after it is kept so the timing matches the original
+		// Here it's copied at once, so there's nothing to wait for and the game states leave out every Delay3
 		void transfer_bg_map();
 		// Set the bg map transfer_bg_map copies the tile map into, hAutoBGTransferDest in the original game.
 		// dstOffsetInVram is an offset into video memory, vBGMap0 or vBGMap1 possibly plus an offset into the map.
 		// The whole 20x18 tile map has to fit inside the tile maps from there, this asserts if it doesn't
 		void set_bg_map_transfer_dest(u16 dstOffsetInVram);
 
-		// ClearScreen fills the tile map with spaces and then waits 3 frames, the caller is responsible for the wait.
+		// ClearScreen: fills the tile map with spaces. The original waits 3 frames afterwards, which isn't needed here.
 		// By default the cleared tile map is transferred into video memory, so the screen shows up cleared.
 		// Pass TransferToLcd::no where the original clears with hAutoBGTransferEnabled turned off,
 		// to keep the old screen on the LCD while the next one is built

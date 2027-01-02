@@ -51,13 +51,7 @@ namespace pokemon
 	}
 
 	TitleScreenState::TitleScreenState(GameContext& ctx)
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
-		, m_ctx(ctx)
-		, m_program()
+		: m_ctx(ctx)
 		, m_input_mapping(rex::asset_db::instance()->load<rex::InputMapping>("Pokemon/inputs/intro.json"))
 		, m_title_mon(0)
 		, m_random_state(static_cast<u32>(rsl::chrono::steady_clock::now().time_since_epoch().count()) | 1)
@@ -70,61 +64,10 @@ namespace pokemon
 		stop_accepting_input();
 	}
 
-	void TitleScreenState::begin()
-	{
-		start_accepting_input();
-		load_title_mons();
-		build_program();
-	}
-	GameState TitleScreenState::tick(s32 /*frameIdx*/)
-	{
-		m_program.run_frame();
-
-		return m_program.is_finished()
-			? GameState::StartMenu
-			: GameState::TitleScreen;
-	}
-	void TitleScreenState::end()
-	{
-		stop_accepting_input();
-		m_program.clear();
-
-		// Release the title mons, they're not needed outside of the title screen
-		rsl::vector<rsl::string>().swap(m_title_mons);
-		rsl::vector<rsl::string>().swap(m_starters);
-		rsl::string().swap(m_front_pic_dir);
-	}
-
-	void TitleScreenState::start_accepting_input()
-	{
-		rex::active_input_mappings::instance()->add("intro", m_input_mapping);
-	}
-	void TitleScreenState::stop_accepting_input()
-	{
-		rex::active_input_mappings::instance()->remove(m_input_mapping);
-	}
-
-	void TitleScreenState::load_title_mons()
-	{
-		rex::json::json title_mons = rex::json::read_from_file("Pokemon/title_mons.json");
-		for (const rex::json::json& mon : title_mons["mons"])
-		{
-			m_title_mons.emplace_back(mon.get<rsl::string_view>());
-		}
-		for (const rex::json::json& mon : title_mons["starters"])
-		{
-			m_starters.emplace_back(mon.get<rsl::string_view>());
-		}
-		m_front_pic_dir.assign(title_mons["front_pic_dir"].get<rsl::string_view>());
-
-		REX_ASSERT_X(m_title_mons.size() == 16, "The title screen picks a mon with Random & $f, so it needs exactly 16 mons");
-	}
-
-	void TitleScreenState::build_program()
+	void TitleScreenState::build_program(FrameProgram& program)
 	{
 		rex::gfx::Lcd& lcd = m_ctx.lcd;
 		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
-		FrameProgram& program = m_program;
 
 		// DisplayTitleScreen, engine/movie/title.asm
 		//
@@ -158,7 +101,6 @@ namespace pokemon
 		//   buffer 1: the screen with the mon
 		//
 		// The program runs step by step, every frame running steps until one waits (see FrameProgram).
-		// Every add_delay3 is the Delay3 the original does after copying the tile map, kept so the timing matches.
 
 		// Step: get ready to build the title screen.
 		program.add_instant([&lcd, &screen_tile_map]()
@@ -181,8 +123,6 @@ namespace pokemon
 				// Start the screen empty, and copy the empty screen into the bg map that was copied into last
 				screen_tile_map.clear_screen();
 			});
-		// ClearScreen's Delay3
-		add_delay3(program);
 		// Step: load the graphics and build the whole title screen.
 		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
@@ -258,7 +198,6 @@ namespace pokemon
 				// and afterwards the background is never scrolled far enough for those rows to reach the part above the window
 				title_screen_copy_tile_map_to_vram(vram::vBGMap0 + 0x300);
 			});
-		add_delay3(program);
 
 		// Step: split the screen into the logo (background) and the bottom half (window), for the bounce.
 		program.add_instant([this, &lcd, &screen_tile_map]()
@@ -274,7 +213,6 @@ namespace pokemon
 				screen_tile_map.load_tilemap_to_backup2();
 				title_screen_copy_tile_map_to_vram(vram::vBGMap0);
 			});
-		add_delay3(program);
 
 		// Step: make the screen visible.
 		program.add_instant([this, &lcd]()
@@ -299,7 +237,7 @@ namespace pokemon
 				// .ScrollTitleScreenPokemonLogo: wait a frame, then scroll
 				if (numFramesWaited == 0)
 				{
-					return StepResult::Wait;
+					return StepResult::Repeat;
 				}
 
 				s32 frame = numFramesWaited - 1;
@@ -308,12 +246,12 @@ namespace pokemon
 					if (frame < scroll[1])
 					{
 						lcd.scroll_bg_y(scroll[0]);
-						return StepResult::Wait;
+						return StepResult::Repeat;
 					}
 					frame -= scroll[1];
 				}
 
-				return StepResult::Next;
+				return StepResult::Done;
 			});
 
 		// Step: the bounce is done and the background is back at scroll 0. Give the background the whole screen including the mon.
@@ -347,7 +285,7 @@ namespace pokemon
 				const u8 scx = static_cast<u8>(144 + numFramesWaited * 4);
 				lcd.write_scx_at_line(64, scx);
 				lcd.write_scx_at_line(80, 0);
-				return static_cast<u8>(scx + 4) == 0 ? StepResult::Next : StepResult::Wait;
+				return static_cast<u8>(scx + 4) == 0 ? StepResult::Done : StepResult::Repeat;
 			});
 
 		// Step: get the window ready to cover the screen while the mon gets replaced later on (TitleScreenScrollInMon),
@@ -355,7 +293,6 @@ namespace pokemon
 		// The window is hidden, so none of this is visible.
 		// First the tile map is copied into vBGMap1 as it is (with the mon), like the original does when it switches the destination to vBGMap1
 		program.add_instant([this]() { title_screen_copy_tile_map_to_vram(vram::vBGMap1); });
-		add_delay3(program);
 		// Then the screen without the mon replaces it. This also leaves the tile map without the mon, which TitleScreenPickNewMon relies on
 		program.add_instant([this, &screen_tile_map]()
 			{
@@ -363,7 +300,6 @@ namespace pokemon
 				print_game_version_on_title_screen();
 				screen_tile_map.transfer_bg_map();
 			});
-		add_delay3(program);
 
 		// .awaitUserInterruptionLoop: keep scrolling in new mons indefinitely until the user performs input.
 		// At this point the background shows the whole title screen with the mon, and the window is hidden.
@@ -374,7 +310,7 @@ namespace pokemon
 		// TitleScreenScrollInMon
 		// Step: slide the mon out to the left. Lines 72-135 (rows 9-16, the mon) are drawn with an increasing rSCX,
 		// which moves them further left every frame, faster and faster (g_title_scroll_out). The rest of the screen doesn't move
-		add_title_scroll(title_scroll_frames(g_title_scroll_out, 0x00, false));
+		add_title_scroll(program, title_scroll_frames(g_title_scroll_out, 0x00, false));
 		// Step: cover the whole screen with the window, which shows the screen without the mon.
 		// Once the slide stops, nothing changes rSCX for the mon's lines any more, so without the window the mon would pop back to its place.
 		// The window also keeps the new mon out of sight while it's loaded into the background
@@ -384,25 +320,24 @@ namespace pokemon
 
 		// TitleScreenAnimateBallIfStarterOut
 		// Step: only when the mon that just slid out is one of the starters, the player character tosses the ball in their hand
-		program.add([this](s32)
+		program.add([this, &program](s32)
 			{
 				if (!is_starter(m_title_mon))
 				{
 					// skip the ball animation
-					m_program.jump(g_pick_new_mon_label);
+					program.jump(g_pick_new_mon_label);
 				}
-				return StepResult::Next;
+				return StepResult::Done;
 			});
 		// Step: toss the ball. For 10 frames the ball sprite moves up and back down (g_title_ball_y_table).
 		// The ball is a sprite, so it shows on top of the window. The scroll speed is 0, so nothing scrolls
-		add_title_scroll(title_scroll_frames(g_title_scroll_wait_ball, 0x00, true));
+		add_title_scroll(program, title_scroll_frames(g_title_scroll_wait_ball, 0x00, true));
 
 		// TitleScreenPickNewMon
 		program.add_label(g_pick_new_mon_label);
 		// Step: copy the tile map, which is the screen without the mon, into the background. This removes the old mon from the background.
 		// The window covers the screen, so this isn't visible
 		program.add_instant([this]() { title_screen_copy_tile_map_to_vram(vram::vBGMap0); });
-		add_delay3(program);
 		// Step: put a new mon in the background and uncover it.
 		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
@@ -420,16 +355,15 @@ namespace pokemon
 		// Step: slide the new mon in from the right. The mon's lines start at rSCX 0x88 (136), which draws the mon (pixels 40-95)
 		// at 160-215, just right of the screen. rSCX goes up every frame, slower and slower (g_title_scroll_in), by 120 in total,
 		// so it ends at 256, which wraps around to 0: the mon is back in its place
-		add_title_scroll(title_scroll_frames(g_title_scroll_in, 0x88, false));
+		add_title_scroll(program, title_scroll_frames(g_title_scroll_in, 0x88, false));
 		// Step: the screen looks like it did at the start of the loop again, with a different mon
-		program.add_instant([this]() { m_program.jump(g_title_loop_label); });
+		program.add_instant([&program]() { program.jump(g_title_loop_label); });
 
 		// .finishedWaiting: the user pressed Start or A, leave the title screen.
 		// The original plays the mon's cry here first, that's not ported yet
 		program.add_label(g_title_finished_label);
-		// Step: GBPalWhiteOutWithDelay3, make every shade white so what follows isn't visible
+		// Step: GBPalWhiteOut, make every shade white so what follows isn't visible
 		program.add_instant([&lcd]() { use_gb_pal_white_out(lcd); });
-		add_delay3(program);
 		// Step: clear the screen for the main menu.
 		program.add_instant([&lcd, &screen_tile_map]()
 			{
@@ -442,18 +376,58 @@ namespace pokemon
 				// That's vBGMap0 if a new mon was picked, vBGMap1 if the user pressed a button before that. Both get emptied below anyway
 				screen_tile_map.clear_screen();
 			});
-		add_delay3(program);
 		// Step: copy the empty screen into both bg maps, the background and the window are both empty now.
 		// Copying into vBGMap1 last leaves it as the bg map transfer_bg_map copies into for the main menu
 		program.add_instant([this]() { title_screen_copy_tile_map_to_vram(vram::vBGMap0); });
-		add_delay3(program);
 		program.add_instant([this]() { title_screen_copy_tile_map_to_vram(vram::vBGMap1); });
-		add_delay3(program);
-		// The Delay3 the original does on top of the one after TitleScreenCopyTileMapToVRAM
-		add_delay3(program);
 
 		// Step: undo the white out. The main menu takes over from here
 		program.add_instant([&lcd]() { use_gb_pal_default(lcd); });
+	}
+
+
+	void TitleScreenState::begin()
+	{
+		start_accepting_input();
+		load_title_mons();
+	}
+	void TitleScreenState::end()
+	{
+		stop_accepting_input();
+
+		// Release the title mons, they're not needed outside of the title screen
+		rsl::vector<rsl::string>().swap(m_title_mons);
+		rsl::vector<rsl::string>().swap(m_starters);
+		rsl::string().swap(m_front_pic_dir);
+	}
+	GameState TitleScreenState::next_state() const
+	{
+		return GameState::StartMenu;
+	}
+
+	void TitleScreenState::start_accepting_input()
+	{
+		rex::active_input_mappings::instance()->add("intro", m_input_mapping);
+	}
+	void TitleScreenState::stop_accepting_input()
+	{
+		rex::active_input_mappings::instance()->remove(m_input_mapping);
+	}
+
+	void TitleScreenState::load_title_mons()
+	{
+		rex::json::json title_mons = rex::json::read_from_file("Pokemon/title_mons.json");
+		for (const rex::json::json& mon : title_mons["mons"])
+		{
+			m_title_mons.emplace_back(mon.get<rsl::string_view>());
+		}
+		for (const rex::json::json& mon : title_mons["starters"])
+		{
+			m_starters.emplace_back(mon.get<rsl::string_view>());
+		}
+		m_front_pic_dir.assign(title_mons["front_pic_dir"].get<rsl::string_view>());
+
+		REX_ASSERT_X(m_title_mons.size() == 16, "The title screen picks a mon with Random & $f, so it needs exactly 16 mons");
 	}
 
 	void TitleScreenState::load_title_mon_sprite()
@@ -567,10 +541,10 @@ namespace pokemon
 		return false;
 	}
 
-	void TitleScreenState::add_title_scroll(rsl::vector<TitleScrollFrame> frames)
+	void TitleScreenState::add_title_scroll(FrameProgram& program, rsl::vector<TitleScrollFrame> frames)
 	{
 		// Every frame: scroll the scanlines showing the title mon, then restore the scroll for the rest of the screen
-		m_program.add([this, frames = rsl::move(frames)](s32 numFramesWaited)
+		program.add([this, frames = rsl::move(frames)](s32 numFramesWaited)
 			{
 				const TitleScrollFrame& frame = frames[numFramesWaited];
 				m_ctx.lcd.write_scx_at_line(0x48, frame.scx);
@@ -581,7 +555,7 @@ namespace pokemon
 					m_ctx.lcd.write_oam_entry_y(g_title_ball_sprite, frame.ball_y);
 				}
 
-				return numFramesWaited + 1 == frames.size() ? StepResult::Next : StepResult::Wait;
+				return numFramesWaited + 1 == frames.size() ? StepResult::Done : StepResult::Repeat;
 			});
 	}
 

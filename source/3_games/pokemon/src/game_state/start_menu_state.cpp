@@ -17,13 +17,7 @@ namespace pokemon
 	}
 
 	StartMenuState::StartMenuState(GameContext& ctx)
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
-		, m_ctx(ctx)
-		, m_program()
+		: m_ctx(ctx)
 		, m_next_state(GameState::StartMenu)
 		, m_input_mapping(rex::asset_db::instance()->load<rex::InputMapping>("Pokemon/inputs/start_menu.json"))
 		, m_save_file_status(g_no_save_file)
@@ -41,37 +35,10 @@ namespace pokemon
 		stop_accepting_input();
 	}
 
-	void StartMenuState::begin()
-	{
-		m_next_state = GameState::StartMenu;
-		build_program();
-	}
-	GameState StartMenuState::tick(s32 /*frameIdx*/)
-	{
-		m_program.run_frame();
-
-		return m_next_state;
-	}
-	void StartMenuState::end()
-	{
-		stop_accepting_input();
-		m_program.clear();
-	}
-
-	void StartMenuState::start_accepting_input()
-	{
-		rex::active_input_mappings::instance()->add("start_menu", m_input_mapping);
-	}
-	void StartMenuState::stop_accepting_input()
-	{
-		rex::active_input_mappings::instance()->remove(m_input_mapping);
-	}
-
-	void StartMenuState::build_program()
+	void StartMenuState::build_program(FrameProgram& program)
 	{
 		rex::gfx::Lcd& lcd = m_ctx.lcd;
 		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
-		FrameProgram& program = m_program;
 
 		// MainMenu, engine/menus/main_menu.asm
 		//
@@ -100,8 +67,6 @@ namespace pokemon
 		program.add_delay_frames(20);
 		// Step: empty the screen
 		program.add_instant([&screen_tile_map]() { screen_tile_map.clear_screen(); });
-		// ClearScreen's Delay3
-		add_delay3(program);
 		// Step: draw the menu.
 		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
@@ -131,12 +96,12 @@ namespace pokemon
 			});
 
 		// Steps: HandleMenuInput, move the cursor until an item is confirmed.
-		add_handle_menu_input();
+		add_handle_menu_input(program);
 
 		// Step: an item was confirmed, wait 20 frames
 		program.add_delay_frames(20);
 		// Step: act on the selected item
-		program.add_instant([this]()
+		program.add_instant([this, &program]()
 			{
 				// If there's no save file, increment the current menu item so that the numbers
 				// are the same whether or not there's a save file.
@@ -149,40 +114,54 @@ namespace pokemon
 				if (item == 1)
 				{
 					// StartNewGame
-					exit_to(GameState::OakIntro);
+					exit_to(program, GameState::OakIntro);
 					return;
 				}
 
 				// DisplayOptionMenu, then draw the main menu again
 				REX_WARN(LogStartMenu, "The option menu is not implemented yet");
-				m_program.jump(g_main_menu_loop_label);
+				program.jump(g_main_menu_loop_label);
 			});
 	}
 
-	void StartMenuState::add_handle_menu_input()
+	void StartMenuState::end()
 	{
-		FrameProgram& program = m_program;
+		stop_accepting_input();
+	}
+	GameState StartMenuState::next_state() const
+	{
+		return m_next_state;
+	}
 
+	void StartMenuState::start_accepting_input()
+	{
+		rex::active_input_mappings::instance()->add("start_menu", m_input_mapping);
+	}
+	void StartMenuState::stop_accepting_input()
+	{
+		rex::active_input_mappings::instance()->remove(m_input_mapping);
+	}
+
+	void StartMenuState::add_handle_menu_input(FrameProgram& program)
+	{
 		// Step: put the cursor next to the selected item
 		program.add_instant([this]() { place_menu_cursor(); });
 		// .loop1: every time the cursor moves, the program comes back here
 		program.add_label(g_handle_menu_input_loop_label);
-		// The Delay3 the original does after placing the cursor, kept so the timing matches
-		add_delay3(program);
 
 		// Step, .loop2: check the input every frame, until an item is confirmed or the player returns to the title screen
-		program.add([this](s32)
+		program.add([this, &program](s32)
 			{
 				if (m_ctx.input.is_pressed(*m_input_mapping, input_actions::g_return_to_title_screen))
 				{
 					stop_accepting_input();
-					exit_to(GameState::TitleScreen);
-					return StepResult::Wait;
+					exit_to(program, GameState::TitleScreen);
+					return StepResult::Done;
 				}
 				if (m_ctx.input.is_pressed(*m_input_mapping, input_actions::g_confirm))
 				{
 					stop_accepting_input();
-					return StepResult::Next;
+					return StepResult::Done;
 				}
 
 				if (m_ctx.input.is_pressed(*m_input_mapping, input_actions::g_move_cursor_up) && m_current_menu_item > 0)
@@ -199,9 +178,9 @@ namespace pokemon
 					place_menu_cursor();
 					// An action stays pressed for the whole frame, so wait for the next frame before checking the input again.
 					// Otherwise a single press could move the cursor more than once
-					m_program.jump(g_handle_menu_input_loop_label);
+					program.jump(g_handle_menu_input_loop_label);
 				}
-				return StepResult::Wait;
+				return StepResult::Repeat;
 			});
 	}
 
@@ -224,8 +203,9 @@ namespace pokemon
 		screen_tile_map.transfer_bg_map();
 	}
 
-	void StartMenuState::exit_to(GameState nextState)
+	void StartMenuState::exit_to(FrameProgram& program, GameState nextState)
 	{
 		m_next_state = nextState;
+		program.exit();
 	}
 }

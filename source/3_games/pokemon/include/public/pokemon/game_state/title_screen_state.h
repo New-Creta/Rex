@@ -16,9 +16,10 @@ namespace pokemon
 		explicit TitleScreenState(GameContext& ctx);
 		~TitleScreenState() override;
 
-		void begin();
-		GameState tick(s32 frameIdx);
-		void end();
+		void build_program(FrameProgram& program) override;
+		void begin() override;
+		void end() override;
+		GameState next_state() const override;
 
 	private:
 		void start_accepting_input();
@@ -32,7 +33,6 @@ namespace pokemon
 
 		// data/pokemon/title_mons.asm
 		void load_title_mons();
-		void build_program();
 
 		// LoadTitleMonSprite
 		void load_title_mon_sprite();
@@ -40,21 +40,20 @@ namespace pokemon
 		void draw_player_character();
 		// PrintGameVersionOnTitleScreen
 		void print_game_version_on_title_screen();
-		// TitleScreenCopyTileMapToVRAM, without the Delay3. dstOffsetInVram is into video memory, a tile map plus possibly an offset into it
+		// TitleScreenCopyTileMapToVRAM. dstOffsetInVram is into video memory, a tile map plus possibly an offset into it
 		void title_screen_copy_tile_map_to_vram(u16 dstOffsetInVram);
 		// TitleScreenPickNewMon: pick a random mon, different from the current one
 		void pick_new_title_mon();
 		bool is_starter(s32 titleMonIdx) const;
 
 		// TitleScroll and TitleScreenAnimateBallIfStarterOut
-		void add_title_scroll(rsl::vector<TitleScrollFrame> frames);
+		void add_title_scroll(FrameProgram& program, rsl::vector<TitleScrollFrame> frames);
 		rsl::vector<TitleScrollFrame> title_scroll_frames(const u8* table, u8 startScx, bool animateBall) const;
 
 		u8 random();
 
 	private:
 		GameContext& m_ctx;
-		FrameProgram m_program;
 		rex::InputMapping* m_input_mapping;
 
 		// data/pokemon/title_mons.asm, only loaded while the title screen is active

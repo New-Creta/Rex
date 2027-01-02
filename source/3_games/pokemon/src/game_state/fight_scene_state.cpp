@@ -28,13 +28,7 @@ namespace pokemon
 	}
 
 	FightSceneState::FightSceneState(GameContext& ctx)
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
-		, m_ctx(ctx)
-		, m_program()
+		: m_ctx(ctx)
 		, m_input_mapping(rex::asset_db::instance()->load<rex::InputMapping>("Pokemon/inputs/intro.json"))
 		, m_gengar_tilemaps()
 		, m_base_coord_x(0)
@@ -49,62 +43,9 @@ namespace pokemon
 		stop_accepting_input();
 	}
 
-	void FightSceneState::begin()
-	{
-		start_accepting_input();
-		load_gengar_tilemaps();
-		build_program();
-	}
-	GameState FightSceneState::tick(s32 /*frameIdx*/)
-	{
-		m_program.run_frame();
-
-		return m_program.is_finished()
-			? GameState::TitleScreen
-			: GameState::Fight;
-	}
-	void FightSceneState::end()
-	{
-		stop_accepting_input();
-		m_program.clear();
-	}
-
-	void FightSceneState::start_accepting_input()
-	{
-		rex::active_input_mappings::instance()->add("intro", m_input_mapping);
-	}
-	void FightSceneState::stop_accepting_input()
-	{
-		rex::active_input_mappings::instance()->remove(m_input_mapping);
-	}
-
-	void FightSceneState::load_gengar_tilemaps()
-	{
-		// TileIDListPointerTable: GengarIntroTiles1-3, 7x7 tiles each
-		const rsl::string_view gengar_tilemaps[s_num_gengar_poses] =
-		{
-			"Pokemon/gfx/intro/gengar_1.tilemap",
-			"Pokemon/gfx/intro/gengar_2.tilemap",
-			"Pokemon/gfx/intro/gengar_3.tilemap",
-		};
-
-		for (s32 pose = 0; pose < s_num_gengar_poses; ++pose)
-		{
-			rex::memory::Blob content = rex::vfs::instance()->read_file(gengar_tilemaps[pose]);
-			REX_ASSERT_X(content.size().size_in_bytes() == s_gengar_pose_size, "Gengar tilemap {} should be 7x7 tiles", gengar_tilemaps[pose]);
-
-			const rex::TileID* data = reinterpret_cast<const rex::TileID*>(content.data());
-			for (s32 i = 0; i < s_gengar_pose_size; ++i)
-			{
-				m_gengar_tilemaps[pose][i] = data[i];
-			}
-		}
-	}
-
-	void FightSceneState::build_program()
+	void FightSceneState::build_program(FrameProgram& program)
 	{
 		rex::gfx::Lcd& lcd = m_ctx.lcd;
-		FrameProgram& program = m_program;
 
 		// PlayIntroScene, engine/movie/intro.asm
 		//
@@ -147,7 +88,7 @@ namespace pokemon
 			});
 		// Step: the mons move past each other. 40 times: Nidorino moves 2 pixels right and the background scrolls 2 pixels,
 		// which moves Gengar 2 pixels left. After 80 pixels Gengar is on the left of the screen and Nidorino on the right
-		add_intro_move_mon(80 / 2, MoveMon::NidorinoRight);
+		add_intro_move_mon(program, 80 / 2, MoveMon::NidorinoRight);
 
 		const rsl::vector<AnimationStep> animation1 = { { 0, 0 }, { -2, 2 }, { -1, 2 }, { 1, 2 }, { 2, 2 } };
 		const rsl::vector<AnimationStep> animation2 = { { 0, 0 }, { -2, -2 }, { -1, -2 }, { 1, -2 }, { 2, -2 } };
@@ -158,23 +99,23 @@ namespace pokemon
 		const rsl::vector<AnimationStep> animation7 = { { -8, -16 }, { -7, -14 }, { -6, -12 }, { -4, -10 } };
 
 		// Step (set_base_tile): pick which of Nidorino's 3 pictures its sprites show from the next update on
-		auto set_base_tile = [this](rex::TileID baseTile) { m_program.add_instant([this, baseTile]() { m_intro_nidorino_base_tile = baseTile; }); };
+		auto set_base_tile = [this, &program](rex::TileID baseTile) { program.add_instant([this, baseTile]() { m_intro_nidorino_base_tile = baseTile; }); };
 		// Step (copy_tiles): put one of Gengar's 3 poses into the background
-		auto copy_tiles = [this](s32 pose) { m_program.add_instant([this, pose]() { intro_copy_tiles(pose); }); };
+		auto copy_tiles = [this, &program](s32 pose) { program.add_instant([this, pose]() { intro_copy_tiles(pose); }); };
 
 		// Nidorino's first picture
 		set_base_tile(0);
 		// Step, hip: a small hop to the right, 3 pixels up and back down while moving 8 pixels right
-		add_animate_intro_nidorino(animation1);
+		add_animate_intro_nidorino(program, animation1);
 		// Step, hop: the same hop back to the left
-		add_animate_intro_nidorino(animation2);
+		add_animate_intro_nidorino(program, animation2);
 		// Step: wait 10 frames, or skip to the end if the user presses Start or A
 		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 10, g_intro_scene_end_label);
 
 		// Step, hip: hop right again
-		add_animate_intro_nidorino(animation1);
+		add_animate_intro_nidorino(program, animation1);
 		// Step, hop: and back left
-		add_animate_intro_nidorino(animation2);
+		add_animate_intro_nidorino(program, animation2);
 		// Step: wait 30 frames, or skip to the end
 		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 30, g_intro_scene_end_label);
 
@@ -182,7 +123,7 @@ namespace pokemon
 		// Step: Gengar's second pose, raising its arm
 		copy_tiles(1);
 		// Step: Gengar moves 8 pixels left, away from Nidorino, by scrolling the background
-		add_intro_move_mon(8 / 2, MoveMon::GengarLeft);
+		add_intro_move_mon(program, 8 / 2, MoveMon::GengarLeft);
 		// Step: wait 30 frames, or skip to the end
 		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 30, g_intro_scene_end_label);
 
@@ -190,16 +131,16 @@ namespace pokemon
 		// Step: Gengar's third pose, slashing
 		copy_tiles(2);
 		// Step: Gengar moves 16 pixels right, towards Nidorino
-		add_intro_move_mon(16 / 2, MoveMon::GengarRight);
+		add_intro_move_mon(program, 16 / 2, MoveMon::GengarRight);
 		// Nidorino's second picture
 		set_base_tile(g_num_nidorino_tiles);
 		// Step, hip: Nidorino jumps away from the slash, 20 pixels up and back down while moving 24 pixels right
-		add_animate_intro_nidorino(animation3);
+		add_animate_intro_nidorino(program, animation3);
 		// Step: wait 30 frames, or skip to the end
 		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 30, g_intro_scene_end_label);
 
 		// Step: Gengar moves 8 pixels back left
-		add_intro_move_mon(8 / 2, MoveMon::GengarLeft);
+		add_intro_move_mon(program, 8 / 2, MoveMon::GengarLeft);
 		// Step: Gengar back in its first pose
 		copy_tiles(0);
 		// Step: wait 60 frames, or skip to the end
@@ -208,16 +149,16 @@ namespace pokemon
 		// Nidorino's first picture
 		set_base_tile(0);
 		// Step, hip: a hop to the left, 12 pixels up and back down while moving 16 pixels left
-		add_animate_intro_nidorino(animation4);
+		add_animate_intro_nidorino(program, animation4);
 		// Step, hop: the same hop back to the right
-		add_animate_intro_nidorino(animation5);
+		add_animate_intro_nidorino(program, animation5);
 		// Step: wait 20 frames, or skip to the end
 		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 20, g_intro_scene_end_label);
 
 		// Nidorino's second picture
 		set_base_tile(g_num_nidorino_tiles);
 		// Step: Nidorino crouches, moving 4 pixels down
-		add_animate_intro_nidorino(animation6);
+		add_animate_intro_nidorino(program, animation6);
 		// Step: wait 30 frames, or skip to the end
 		add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 30, g_intro_scene_end_label);
 
@@ -226,13 +167,13 @@ namespace pokemon
 		set_base_tile(g_num_nidorino_tiles * 2);
 		// Step: Nidorino leaps at Gengar, 25 pixels up while moving 52 pixels left.
 		// Unlike the other animations this one doesn't start with (0, 0), it starts moving right away
-		add_animate_intro_nidorino(animation7);
+		add_animate_intro_nidorino(program, animation7);
 
 		program.add_label(g_intro_scene_end_label);
 
 		// PlayIntro: fade out and clean up
 		// Steps: GBFadeOutToWhite, 3 palettes that make every shade lighter, 8 frames each, ending all white
-		add_gb_fade_out_to_white();
+		add_gb_fade_out_to_white(program);
 		// Step: undo the sideways scroll and remove Nidorino's sprites
 		program.add_instant([&lcd]()
 			{
@@ -260,6 +201,52 @@ namespace pokemon
 				registers.lcdc = g_lcdc_default;
 				lcd.set_registers(registers);
 			});
+	}
+
+	void FightSceneState::begin()
+	{
+		start_accepting_input();
+		load_gengar_tilemaps();
+	}
+	void FightSceneState::end()
+	{
+		stop_accepting_input();
+	}
+	GameState FightSceneState::next_state() const
+	{
+		return GameState::TitleScreen;
+	}
+
+	void FightSceneState::start_accepting_input()
+	{
+		rex::active_input_mappings::instance()->add("intro", m_input_mapping);
+	}
+	void FightSceneState::stop_accepting_input()
+	{
+		rex::active_input_mappings::instance()->remove(m_input_mapping);
+	}
+
+	void FightSceneState::load_gengar_tilemaps()
+	{
+		// TileIDListPointerTable: GengarIntroTiles1-3, 7x7 tiles each
+		const rsl::string_view gengar_tilemaps[s_num_gengar_poses] =
+		{
+			"Pokemon/gfx/intro/gengar_1.tilemap",
+			"Pokemon/gfx/intro/gengar_2.tilemap",
+			"Pokemon/gfx/intro/gengar_3.tilemap",
+		};
+
+		for (s32 pose = 0; pose < s_num_gengar_poses; ++pose)
+		{
+			rex::memory::Blob content = rex::vfs::instance()->read_file(gengar_tilemaps[pose]);
+			REX_ASSERT_X(content.size().size_in_bytes() == s_gengar_pose_size, "Gengar tilemap {} should be 7x7 tiles", gengar_tilemaps[pose]);
+
+			const rex::TileID* data = reinterpret_cast<const rex::TileID*>(content.data());
+			for (s32 i = 0; i < s_gengar_pose_size; ++i)
+			{
+				m_gengar_tilemaps[pose][i] = data[i];
+			}
+		}
 	}
 
 	void FightSceneState::intro_copy_tiles(s32 gengarPose)
@@ -310,25 +297,25 @@ namespace pokemon
 		}
 	}
 
-	void FightSceneState::add_intro_move_mon(s32 numSteps, MoveMon direction)
+	void FightSceneState::add_intro_move_mon(FrameProgram& program, s32 numSteps, MoveMon direction)
 	{
 		// IntroMoveMon: every step moves the mon 2 pixels, followed by CheckForUserInterruption with c = 2
-		m_program.add([this, numSteps, direction](s32 numFramesWaited)
+		program.add([this, &program, numSteps, direction](s32 numFramesWaited)
 			{
 				if (numFramesWaited > 0 && is_interrupted_by_user(m_ctx.input, *m_input_mapping))
 				{
-					m_program.jump(g_intro_scene_end_label);
-					return StepResult::Next;
+					program.jump(g_intro_scene_end_label);
+					return StepResult::Done;
 				}
 
 				if (numFramesWaited % 2 != 0)
 				{
-					return StepResult::Wait;
+					return StepResult::Repeat;
 				}
 
 				if (numFramesWaited / 2 == numSteps)
 				{
-					return StepResult::Next;
+					return StepResult::Done;
 				}
 
 				rex::gfx::Lcd& lcd = m_ctx.lcd;
@@ -348,38 +335,38 @@ namespace pokemon
 					break;
 				}
 
-				return StepResult::Wait;
+				return StepResult::Repeat;
 			});
 	}
 
-	void FightSceneState::add_animate_intro_nidorino(rsl::vector<AnimationStep> animation)
+	void FightSceneState::add_animate_intro_nidorino(FrameProgram& program, rsl::vector<AnimationStep> animation)
 	{
 		// AnimateIntroNidorino: apply every animation step, then wait 5 frames
-		m_program.add([this, animation = rsl::move(animation)](s32 numFramesWaited)
+		program.add([this, animation = rsl::move(animation)](s32 numFramesWaited)
 			{
 				if (numFramesWaited % 5 != 0)
 				{
-					return StepResult::Wait;
+					return StepResult::Repeat;
 				}
 
 				const s32 step_idx = numFramesWaited / 5;
 				if (step_idx == animation.size() || animation[step_idx].y == g_animation_end)
 				{
-					return StepResult::Next;
+					return StepResult::Done;
 				}
 
 				m_base_coord_y = static_cast<u8>(animation[step_idx].y);
 				m_base_coord_x = static_cast<u8>(animation[step_idx].x);
 				update_intro_nidorino_oam();
-				return StepResult::Wait;
+				return StepResult::Repeat;
 			});
 	}
 
-	void FightSceneState::add_gb_fade_out_to_white()
+	void FightSceneState::add_gb_fade_out_to_white(FrameProgram& program)
 	{
 		for (const auto& palettes : g_fade_out_to_white_palettes)
 		{
-			m_program.add_instant([this, &palettes]()
+			program.add_instant([this, &palettes]()
 				{
 					rex::gfx::LcdRegisters registers = m_ctx.lcd.registers();
 					registers.bg_palette = palettes[0];
@@ -387,7 +374,7 @@ namespace pokemon
 					registers.obj_palette1 = palettes[2];
 					m_ctx.lcd.set_registers(registers);
 				});
-			m_program.add_delay_frames(8);
+			program.add_delay_frames(8);
 		}
 	}
 }

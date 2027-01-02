@@ -5,9 +5,7 @@ namespace pokemon
 	namespace
 	{
 		// The frames on which something happens, see PlayShootingStar
-		constexpr s32 g_load_copyright_frame = 3;                                 // ClearScreen waits 3 frames (Delay3)
-		constexpr s32 g_clear_copyright_frame = g_load_copyright_frame + 180;    // the copyright is shown for 180 frames
-		constexpr s32 g_finished_frame = g_clear_copyright_frame + 3;            // ClearScreen waits 3 frames (Delay3)
+		constexpr s32 g_clear_copyright_frame_delay = 180;    // the copyright is shown for 180 frames
 
 		// CopyrightTextString, engine/movie/title.asm
 		constexpr rex::TileID g_copyright_text[3][17] =
@@ -20,59 +18,47 @@ namespace pokemon
 	}
 
 	CopyrightState::CopyrightState(GameContext& ctx)
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
-		, m_ctx(ctx)
+		: m_ctx(ctx)
 	{
 
 	}
 
+	void CopyrightState::build_program(FrameProgram& program)
+	{
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
+		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
+
+		// Step: LoadCopyrightAndTextBoxTiles, start with an empty screen
+		program.add_instant([&lcd, &screen_tile_map]()
+			{
+				lcd.set_window_y(0);
+				screen_tile_map.clear_screen();
+			});
+		// Step: show the copyright
+		program.add_instant([this, &lcd, &screen_tile_map]()
+			{
+				// LoadTextBoxTilePatterns
+				m_ctx.gfx.load_into_vram(lcd, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/font/font_extra.png");
+				load_copyright_tiles();
+				screen_tile_map.transfer_bg_map();
+
+				rex::gfx::LcdRegisters registers = lcd.registers();
+				registers.bg_palette = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
+				lcd.set_registers(registers);
+			});
+		// Step: the copyright is shown for 180 frames
+		program.add_delay_frames(g_clear_copyright_frame_delay);
+		// Step: empty the screen again
+		program.add_instant([&screen_tile_map]() { screen_tile_map.clear_screen(); });
+	}
 	void CopyrightState::begin()
 	{
 		// PlayShootingStar
 		m_ctx.palettes.run(SetPal::GameFreakIntro);
 	}
-	GameState CopyrightState::tick(s32 frameIdx)
+	GameState CopyrightState::next_state() const
 	{
-		rex::gfx::Lcd& lcd = m_ctx.lcd;
-		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
-
-		switch (frameIdx)
-		{
-		case 0:
-			// LoadCopyrightAndTextBoxTiles
-			lcd.set_window_y(0);
-			screen_tile_map.clear_screen();
-			break;
-		case g_load_copyright_frame:
-		{
-			// LoadTextBoxTilePatterns
-			m_ctx.gfx.load_into_vram(lcd, vram::vChars2 + tiles_to_bytes(0x60), "Pokemon/gfx/font/font_extra.png");
-			load_copyright_tiles();
-			screen_tile_map.transfer_bg_map();
-
-			rex::gfx::LcdRegisters registers = lcd.registers();
-			registers.bg_palette = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-			lcd.set_registers(registers);
-			break;
-		}
-		case g_clear_copyright_frame:
-			screen_tile_map.clear_screen();
-			break;
-		case g_finished_frame:
-			return GameState::BlackBorders;
-		default:
-			break;
-		}
-
-		return GameState::Copyright;
-	}
-	void CopyrightState::end()
-	{
-
+		return GameState::BlackBorders;
 	}
 
 	void CopyrightState::load_copyright_tiles()

@@ -3,6 +3,7 @@
 #include "rex_std/memory.h"
 #include "rex_std/unordered_map.h"
 
+#include "pokemon/frame_program.h"
 #include "pokemon/state_task.h"
 #include "pokemon/game_context.h"
 
@@ -16,10 +17,12 @@
 
 namespace pokemon
 {
-  struct StateInfo
+  // The state that's currently running, together with the program it built.
+  // They always change together, see GameSession::enter_state
+  struct ActiveState
   {
     GameState state;
-    s32 num_frames_active;
+    FrameProgram program;
   };
 
   class GameSession
@@ -43,7 +46,7 @@ namespace pokemon
 
     // Run a single Game Boy frame:
     // 1) Lcd::begin_frame drops the mid frame changes of rSCX made during the previous frame
-    // 2) the game states write to the LCD and the screen's tile map
+    // 2) the program of the active game state writes to the LCD and the screen's tile map
     // After that the renderer draws the LCD, see LcdPass.
     //
     // The original game can't write everything directly, because the LCD is drawing while the game code runs.
@@ -51,6 +54,9 @@ namespace pokemon
     // and its VBlank handler copies them to the hardware once the LCD is done drawing (home/vblank.asm).
     // Here the LCD is only drawn after the game code of a frame is done, so the game can write to it directly
     void run_frame();
+    // Make a state active and let it build its program
+    void enter_state(GameState state);
+    // Leave the current state and enter the next state
     void transition_to(GameState nextState);
 
   private:
@@ -66,8 +72,7 @@ namespace pokemon
     // Game Boy frames that still need to run, based on the time that passed
     f32 m_num_pending_frames;
 
-    StateInfo m_state_info;
-    // States are stored by pointer as they hand pointers to themselves to their StateTask
+    ActiveState m_active_state;
     rsl::unordered_map<GameState, rsl::unique_ptr<StateTask>> m_state_tree;
   };
 }

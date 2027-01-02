@@ -15,27 +15,24 @@ namespace pokemon
 		explicit StartMenuState(GameContext& ctx);
 		~StartMenuState() override;
 
-		void begin();
-		GameState tick(s32 frameIdx);
-		void end();
+		void build_program(FrameProgram& program) override;
+		void end() override;
+		GameState next_state() const override;
 
 	private:
 		void start_accepting_input();
 		void stop_accepting_input();
 
-		void build_program();
-
 		// Add HandleMenuInput to the program
-		void add_handle_menu_input();
+		void add_handle_menu_input(FrameProgram& program);
 		// PlaceMenuCursor
 		void place_menu_cursor();
-		// Continue with another game state, tick() returns it at the end of the frame
-		void exit_to(GameState nextState);
+		// Finish the program and continue with another game state
+		void exit_to(FrameProgram& program, GameState nextState);
 
 	private:
 		GameContext& m_ctx;
-		FrameProgram m_program;
-		GameState m_next_state;
+		GameState m_next_state; // Depends on what the user picks, see exit_to
 
 		rex::InputMapping* m_input_mapping;
 

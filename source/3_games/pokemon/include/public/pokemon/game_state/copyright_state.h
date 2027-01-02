@@ -11,9 +11,9 @@ namespace pokemon
 	public:
 		explicit CopyrightState(GameContext& ctx);
 
-		void begin();
-		GameState tick(s32 frameIdx);
-		void end();
+		void build_program(FrameProgram& program) override;
+		void begin() override;
+		GameState next_state() const override;
 
 	private:
 		// LoadCopyrightTiles

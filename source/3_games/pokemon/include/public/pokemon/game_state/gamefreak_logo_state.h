@@ -13,15 +13,14 @@ namespace pokemon
 		explicit GamefreakLogoState(GameContext& ctx);
 		~GamefreakLogoState() override;
 
-		void begin();
-		GameState tick(s32 frameIdx);
-		void end();
+		void build_program(FrameProgram& program) override;
+		void begin() override;
+		void end() override;
+		GameState next_state() const override;
 
 	private:
 		void start_accepting_input();
 		void stop_accepting_input();
-
-		void build_program();
 
 		// LoadShootingStarGraphics
 		void load_shooting_star_graphics();
@@ -30,7 +29,6 @@ namespace pokemon
 
 	private:
 		GameContext& m_ctx;
-		FrameProgram m_program;
 		rex::InputMapping* m_input_mapping;
 
 		u8 m_move_down_small_stars_oam_count; // wMoveDownSmallStarsOAMCount

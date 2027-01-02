@@ -11,9 +11,8 @@ namespace pokemon
 	public:
 		explicit BlackBordersState(GameContext& ctx);
 
-		void begin();
-		GameState tick(s32 frameIdx);
-		void end();
+		void build_program(FrameProgram& program) override;
+		GameState next_state() const override;
 
 	private:
 		// IntroDrawBlackBars

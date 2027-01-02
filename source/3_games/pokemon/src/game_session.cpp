@@ -49,7 +49,7 @@ namespace pokemon
 		, m_palette_commands(m_sgb)
 		, m_ctx{ m_lcd, m_screen_tile_map, m_input, m_gfx, m_palette_commands }
 		, m_num_pending_frames(0.0f)
-		, m_state_info()
+		, m_active_state()
 	{
 		init_globals();
 		init_lcd();
@@ -62,7 +62,7 @@ namespace pokemon
 
 	void GameSession::post_init()
 	{
-		m_state_tree.at(m_state_info.state)->begin();
+		enter_state(m_active_state.state);
 	}
 
 	void GameSession::update()
@@ -145,7 +145,7 @@ namespace pokemon
 		// -> Is loaded on top of overworld loop
 		// -> Keeps looping until battle has finished
 
-		m_state_info.state = rex::cmdline::instance()->get_argument("SkipFrontend")
+		m_active_state.state = rex::cmdline::instance()->get_argument("SkipFrontend")
 			? GameState::Overworld
 			: GameState::Copyright;
 
@@ -166,26 +166,37 @@ namespace pokemon
 
 		for (s32 i = 0; i < g_max_state_transitions_per_frame; ++i)
 		{
-			StateTask& current_state_task = *m_state_tree.at(m_state_info.state);
-			GameState next_state = current_state_task.tick(m_state_info.num_frames_active);
+			m_active_state.program.run_frame();
 
-			if (next_state == m_state_info.state)
+			if (!m_active_state.program.is_finished())
 			{
-				m_state_info.num_frames_active++;
 				break;
 			}
 
-			transition_to(next_state);
+			transition_to(m_state_tree.at(m_active_state.state)->next_state());
 		}
+	}
+
+	void GameSession::enter_state(GameState state)
+	{
+		m_active_state.state = state;
+
+		// The steps of the previous state refer to that state, remove them before the new state adds its own
+		m_active_state.program.clear();
+
+		StateTask& state_task = *m_state_tree.at(m_active_state.state);
+		state_task.begin();
+		state_task.build_program(m_active_state.program);
 	}
 
 	void GameSession::transition_to(GameState nextState)
 	{
-		REX_INFO(LogGameSession, "Transition from game state '{}' -> '{}'", rsl::enum_refl::enum_name(m_state_info.state), rsl::enum_refl::enum_name(nextState));
+		REX_INFO(LogGameSession, "Transition from game state '{}' -> '{}'", rsl::enum_refl::enum_name(m_active_state.state), rsl::enum_refl::enum_name(nextState));
 
-		m_state_tree.at(m_state_info.state)->end();
-		m_state_info.state = nextState;
-		m_state_info.num_frames_active = 0;
-		m_state_tree.at(m_state_info.state)->begin();
+		// Leave the old state
+		m_state_tree.at(m_active_state.state)->end();
+
+		// Enter the new state
+		enter_state(nextState);
 	}
 }

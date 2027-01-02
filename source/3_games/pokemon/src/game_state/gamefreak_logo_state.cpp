@@ -81,13 +81,7 @@ namespace pokemon
 	}
 
 	GamefreakLogoState::GamefreakLogoState(GameContext& ctx)
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
-		, m_ctx(ctx)
-		, m_program()
+		: m_ctx(ctx)
 		, m_input_mapping(rex::asset_db::instance()->load<rex::InputMapping>("Pokemon/inputs/intro.json"))
 		, m_move_down_small_stars_oam_count(0)
 	{
@@ -99,39 +93,10 @@ namespace pokemon
 		stop_accepting_input();
 	}
 
-	void GamefreakLogoState::begin()
-	{
-		start_accepting_input();
-		build_program();
-	}
-	GameState GamefreakLogoState::tick(s32 /*frameIdx*/)
-	{
-		m_program.run_frame();
-
-		return m_program.is_finished()
-			? GameState::Fight
-			: GameState::GamefreakLogo;
-	}
-	void GamefreakLogoState::end()
-	{
-		stop_accepting_input();
-		m_program.clear();
-	}
-
-	void GamefreakLogoState::start_accepting_input()
-	{
-		rex::active_input_mappings::instance()->add("intro", m_input_mapping);
-	}
-	void GamefreakLogoState::stop_accepting_input()
-	{
-		rex::active_input_mappings::instance()->remove(m_input_mapping);
-	}
-
-	void GamefreakLogoState::build_program()
+	void GamefreakLogoState::build_program(FrameProgram& program)
 	{
 		rex::gfx::Lcd& lcd = m_ctx.lcd;
 		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
-		FrameProgram& program = m_program;
 
 		// AnimateShootingStar, engine/movie/splash.asm
 		//
@@ -158,19 +123,19 @@ namespace pokemon
 		// Every frame its 4 sprites move 4 pixels left and 4 pixels down, until the star is below the bottom of the screen (OAM y 160).
 		// That takes 40 frames, the star crosses the screen diagonally from the top right to the bottom left, passing over the logo.
 		// The first frame only moves it, every frame after that first checks whether the user wants to skip
-		program.add([this, &lcd](s32 numFramesWaited)
+		program.add([this, &program, &lcd](s32 numFramesWaited)
 			{
 				if (numFramesWaited > 0)
 				{
 					if (is_interrupted_by_user(m_ctx.input, *m_input_mapping))
 					{
-						m_program.jump(g_shooting_star_interrupted_label);
-						return StepResult::Next;
+						program.jump(g_shooting_star_interrupted_label);
+						return StepResult::Done;
 					}
 
 					if (lcd.oam_entry(0).y == 160)
 					{
-						return StepResult::Next;
+						return StepResult::Done;
 					}
 				}
 
@@ -178,7 +143,7 @@ namespace pokemon
 				{
 					lcd.translate_oam_entry(i, -4, 4);
 				}
-				return StepResult::Wait;
+				return StepResult::Repeat;
 			});
 
 		// Step: clear big star OAM. Its sprites are put at OAM y 160, below the screen, so none of them is visible
@@ -283,8 +248,29 @@ namespace pokemon
 				// The logo and all stars, whatever is still left of them
 				lcd.clear_sprites();
 			});
-		// The Delay3 the original does after clearing the middle of the screen, kept so the timing matches
-		add_delay3(program);
+	}
+
+
+	void GamefreakLogoState::begin()
+	{
+		start_accepting_input();
+	}
+	void GamefreakLogoState::end()
+	{
+		stop_accepting_input();
+	}
+	GameState GamefreakLogoState::next_state() const
+	{
+		return GameState::Fight;
+	}
+
+	void GamefreakLogoState::start_accepting_input()
+	{
+		rex::active_input_mappings::instance()->add("intro", m_input_mapping);
+	}
+	void GamefreakLogoState::stop_accepting_input()
+	{
+		rex::active_input_mappings::instance()->remove(m_input_mapping);
 	}
 
 	void GamefreakLogoState::load_shooting_star_graphics()

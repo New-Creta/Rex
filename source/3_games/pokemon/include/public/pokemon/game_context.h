@@ -40,22 +40,16 @@ namespace pokemon
 			{
 				if (numFramesWaited == 0)
 				{
-					return StepResult::Wait;
+					return StepResult::Repeat;
 				}
 
 				if (is_interrupted_by_user(input, mapping))
 				{
 					program.jump(label);
-					return StepResult::Next;
+					return StepResult::Done;
 				}
 
-				return numFramesWaited >= numFrames ? StepResult::Next : StepResult::Wait;
+				return numFramesWaited >= numFrames ? StepResult::Done : StepResult::Repeat;
 			});
-	}
-
-	// Delay3: in the original game the bg map is updated in thirds, so it waits 3 frames to let it fully update.
-	inline void add_delay3(FrameProgram& program)
-	{
-		program.add_delay_frames(3);
 	}
 }
