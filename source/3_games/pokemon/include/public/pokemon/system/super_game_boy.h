@@ -54,7 +54,7 @@ namespace pokemon
 	// PAL_SET packet: the 4 palettes the attribute map can pick from
 	struct PalPacket
 	{
-		SgbPalette palettes[rex::gfx::sgb::g_num_palettes];
+		rsl::array<SgbPalette, rex::gfx::sgb::g_num_palettes> palettes;
 	};
 
 	// ATTR_BLK control code: which 8x8 pixel areas of the screen a data set changes

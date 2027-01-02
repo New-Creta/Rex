@@ -10,8 +10,6 @@ namespace pokemon
 
 	namespace
 	{
-		using P = SgbPalette;
-
 		// ---------------------------------
 		// ATTR_BLK packets, data/sgb/sgb_packets.asm
 		// { control, inside, border, outside, x1, y1, x2, y2 }
@@ -64,17 +62,17 @@ namespace pokemon
 		// PAL_SET packets, data/sgb/sgb_packets.asm
 		// A palette of 0 in the original is PAL_ROUTE
 		// ---------------------------------
-		constexpr PalPacket g_pal_packet_black            = { { P::Black, P::Black, P::Black, P::Black } };
-		constexpr PalPacket g_pal_packet_town_map         = { { P::TownMap, P::Route, P::Route, P::Route } };
-		constexpr PalPacket g_pal_packet_slots            = { { P::Slots1, P::Slots2, P::Slots3, P::Slots4 } };
-		constexpr PalPacket g_pal_packet_title_screen     = { { P::Logo2, P::Logo1, P::MewMon, P::PurpleMon } };
-		constexpr PalPacket g_pal_packet_generic          = { { P::MewMon, P::Route, P::Route, P::Route } };
-		constexpr PalPacket g_pal_packet_nidorino_intro   = { { P::PurpleMon, P::Black, P::Route, P::Route } };
-		constexpr PalPacket g_pal_packet_game_freak_intro = { { P::GameFreak, P::RedMon, P::Viridian, P::BlueMon } };
+		constexpr PalPacket g_pal_packet_black            = { { SgbPalette::Black, SgbPalette::Black, SgbPalette::Black, SgbPalette::Black } };
+		constexpr PalPacket g_pal_packet_town_map         = { { SgbPalette::TownMap, SgbPalette::Route, SgbPalette::Route, SgbPalette::Route } };
+		constexpr PalPacket g_pal_packet_slots            = { { SgbPalette::Slots1, SgbPalette::Slots2, SgbPalette::Slots3, SgbPalette::Slots4 } };
+		constexpr PalPacket g_pal_packet_title_screen     = { { SgbPalette::Logo2, SgbPalette::Logo1, SgbPalette::MewMon, SgbPalette::PurpleMon } };
+		constexpr PalPacket g_pal_packet_generic          = { { SgbPalette::MewMon, SgbPalette::Route, SgbPalette::Route, SgbPalette::Route } };
+		constexpr PalPacket g_pal_packet_nidorino_intro   = { { SgbPalette::PurpleMon, SgbPalette::Black, SgbPalette::Route, SgbPalette::Route } };
+		constexpr PalPacket g_pal_packet_game_freak_intro = { { SgbPalette::GameFreak, SgbPalette::RedMon, SgbPalette::Viridian, SgbPalette::BlueMon } };
 	}
 
 	PaletteCommands::PaletteCommands(SuperGameBoy& sgb)
-		: m_sgb(sgb)
+		: m_sgb(&sgb)
 		, m_default_palette_command(SetPal::BattleBlack) // WRAM starts out cleared
 	{}
 
@@ -153,8 +151,8 @@ namespace pokemon
 		}
 
 		// SendSGBPackets
-		m_sgb.pal_set(pal_packet);
-		m_sgb.attr_blk(blk_packet_to_send);
+		m_sgb->pal_set(pal_packet);
+		m_sgb->attr_blk(blk_packet_to_send);
 	}
 
 	void PaletteCommands::run_default()

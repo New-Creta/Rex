@@ -44,7 +44,7 @@ namespace pokemon
 		void run_default();
 
 	private:
-		SuperGameBoy& m_sgb;
+		SuperGameBoy* m_sgb;
 
 		// wDefaultPaletteCommand
 		SetPal m_default_palette_command;
