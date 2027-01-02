@@ -5,7 +5,7 @@ namespace pokemon
 	void BattleState::build_program(FrameProgram& program)
 	{
 		// Battles aren't ported yet, stay in this state forever
-		program.add([](s32) { return StepResult::Repeat; });
+		program.add([](s32) { return StepResult::Continue; });
 	}
 	GameState BattleState::next_state() const
 	{

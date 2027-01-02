@@ -40,7 +40,7 @@ namespace pokemon
 			{
 				if (numFramesWaited == 0)
 				{
-					return StepResult::Repeat;
+					return StepResult::Continue;
 				}
 
 				if (is_interrupted_by_user(input, mapping))
@@ -49,7 +49,7 @@ namespace pokemon
 					return StepResult::Done;
 				}
 
-				return numFramesWaited >= numFrames ? StepResult::Done : StepResult::Repeat;
+				return numFramesWaited >= numFrames ? StepResult::Done : StepResult::Continue;
 			});
 	}
 }

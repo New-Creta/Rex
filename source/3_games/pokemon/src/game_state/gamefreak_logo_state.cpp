@@ -143,7 +143,7 @@ namespace pokemon
 				{
 					lcd.translate_oam_entry(i, -4, 4);
 				}
-				return StepResult::Repeat;
+				return StepResult::Continue;
 			});
 
 		// Step: clear big star OAM. Its sprites are put at OAM y 160, below the screen, so none of them is visible

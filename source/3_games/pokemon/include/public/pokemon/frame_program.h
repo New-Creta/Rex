@@ -12,14 +12,14 @@ namespace pokemon
 {
 	enum class StepResult
 	{
-		Done, // The step is done, continue with the next step in the same frame
-		Repeat, // The step isn't done yet, call it again next frame
+		Done, // The step is done, move on to the next step in the same frame
+		Continue, // The step isn't done yet, it continues next frame by getting called again
 	};
 
 	// The original game is written as straight-line code that waits for frames (DelayFrames, CheckForUserInterruption, ...)
 	// and jumps around with labels. A FrameProgram lets a game state write the same code, step by step, without blocking the engine.
 	//
-	// Every frame, steps are executed in order until a step returns Repeat.
+	// Every frame, steps are executed in order until a step returns Continue.
 	// Each step gets the number of frames it has been waiting for, which is 0 the first time it's called.
 	// Steps can jump to a label, like a "jp" in the original code.
 	//
@@ -41,7 +41,7 @@ namespace pokemon
 		void add_delay_frames(s32 numFrames);
 
 		// Jump to a label. Only valid to call from within a step.
-		// When the step returns, execution continues from the label
+		// When the step returns, the program goes on from the label
 		void jump(rsl::string_view label);
 		// Finish the program, skipping all steps that are left. Only valid to call from within a step.
 		void exit();

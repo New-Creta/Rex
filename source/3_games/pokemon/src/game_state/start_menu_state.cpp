@@ -180,7 +180,7 @@ namespace pokemon
 					// Otherwise a single press could move the cursor more than once
 					program.jump(g_handle_menu_input_loop_label);
 				}
-				return StepResult::Repeat;
+				return StepResult::Continue;
 			});
 	}
 

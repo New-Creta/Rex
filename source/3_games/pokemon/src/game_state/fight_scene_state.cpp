@@ -310,7 +310,7 @@ namespace pokemon
 
 				if (numFramesWaited % 2 != 0)
 				{
-					return StepResult::Repeat;
+					return StepResult::Continue;
 				}
 
 				if (numFramesWaited / 2 == numSteps)
@@ -335,7 +335,7 @@ namespace pokemon
 					break;
 				}
 
-				return StepResult::Repeat;
+				return StepResult::Continue;
 			});
 	}
 
@@ -346,7 +346,7 @@ namespace pokemon
 			{
 				if (numFramesWaited % 5 != 0)
 				{
-					return StepResult::Repeat;
+					return StepResult::Continue;
 				}
 
 				const s32 step_idx = numFramesWaited / 5;
@@ -358,7 +358,7 @@ namespace pokemon
 				m_base_coord_y = static_cast<u8>(animation[step_idx].y);
 				m_base_coord_x = static_cast<u8>(animation[step_idx].x);
 				update_intro_nidorino_oam();
-				return StepResult::Repeat;
+				return StepResult::Continue;
 			});
 	}
 

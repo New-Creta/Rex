@@ -29,7 +29,7 @@ namespace pokemon
 
 	void FrameProgram::add_delay_frames(s32 numFrames)
 	{
-		add([numFrames](s32 numFramesWaited) { return numFramesWaited < numFrames ? StepResult::Repeat : StepResult::Done; });
+		add([numFrames](s32 numFramesWaited) { return numFramesWaited < numFrames ? StepResult::Continue : StepResult::Done; });
 	}
 
 	void FrameProgram::jump(rsl::string_view label)
@@ -60,14 +60,14 @@ namespace pokemon
 				step.num_frames_waited = 0;
 				m_step_counter = m_jump_target;
 				m_jump_target = -1;
-				if (result == StepResult::Repeat)
+				if (result == StepResult::Continue)
 				{
 					return;
 				}
 				continue;
 			}
 
-			if (result == StepResult::Repeat)
+			if (result == StepResult::Continue)
 			{
 				++step.num_frames_waited;
 				return;

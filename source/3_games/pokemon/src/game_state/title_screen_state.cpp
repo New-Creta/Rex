@@ -237,7 +237,7 @@ namespace pokemon
 				// .ScrollTitleScreenPokemonLogo: wait a frame, then scroll
 				if (numFramesWaited == 0)
 				{
-					return StepResult::Repeat;
+					return StepResult::Continue;
 				}
 
 				s32 frame = numFramesWaited - 1;
@@ -246,7 +246,7 @@ namespace pokemon
 					if (frame < scroll[1])
 					{
 						lcd.scroll_bg_y(scroll[0]);
-						return StepResult::Repeat;
+						return StepResult::Continue;
 					}
 					frame -= scroll[1];
 				}
@@ -285,7 +285,7 @@ namespace pokemon
 				const u8 scx = static_cast<u8>(144 + numFramesWaited * 4);
 				lcd.write_scx_at_line(64, scx);
 				lcd.write_scx_at_line(80, 0);
-				return static_cast<u8>(scx + 4) == 0 ? StepResult::Done : StepResult::Repeat;
+				return static_cast<u8>(scx + 4) == 0 ? StepResult::Done : StepResult::Continue;
 			});
 
 		// Step: get the window ready to cover the screen while the mon gets replaced later on (TitleScreenScrollInMon),
@@ -555,7 +555,7 @@ namespace pokemon
 					m_ctx.lcd.write_oam_entry_y(g_title_ball_sprite, frame.ball_y);
 				}
 
-				return numFramesWaited + 1 == frames.size() ? StepResult::Done : StepResult::Repeat;
+				return numFramesWaited + 1 == frames.size() ? StepResult::Done : StepResult::Continue;
 			});
 	}
 

@@ -44,7 +44,7 @@ namespace pokemon
 				// this likely doesn't need to happen every frame..
 				update_render_info();
 
-				return StepResult::Repeat;
+				return StepResult::Continue;
 			});
 	}
 
