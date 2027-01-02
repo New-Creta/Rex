@@ -78,7 +78,10 @@ namespace pokemon
 
 	void PaletteCommands::run(SetPal command)
 	{
-		// RunPaletteCommand only runs on a Super Game Boy, this port always runs on one
+		if (!m_sgb->is_enabled())
+		{
+			return;
+		}
 
 		// _RunPaletteCommand
 		if (command == SetPal::Default)

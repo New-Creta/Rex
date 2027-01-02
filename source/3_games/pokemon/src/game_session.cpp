@@ -116,7 +116,11 @@ namespace pokemon
 		m_screen_tile_map.set_bg_map_transfer_dest(vram::vBGMap1);
 
 		// predef LoadSGB
-		m_sgb.load();
+		if (rex::cmdline::instance()->get_argument("DisableSuperGameBoy") ? false : true)
+		{
+			m_sgb.load();
+		}
+
 	}
 	void GameSession::init_state_tree()
 	{

@@ -107,6 +107,8 @@ namespace pokemon
 		// This port always runs on a Super Game Boy
 		void load();
 
+		bool is_enabled() const;
+
 		// PAL_SET
 		void pal_set(const PalPacket& packet);
 		// ATTR_BLK
