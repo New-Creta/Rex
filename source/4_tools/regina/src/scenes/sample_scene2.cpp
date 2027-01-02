@@ -79,7 +79,7 @@ namespace regina
   void SampleScene2::create_quad(const glm::vec3& pos)
   {
     rex::gfx::Entity entity = add_entity();
-    rex::gfx::StaticMesh mesh = rex::gfx::mesh_factory::create_quad(1.5f, 1.5f);
+    rex::gfx::StaticMesh mesh = rex::gfx::mesh_factory::create_quad(1.5f, 1.5f, rex::gfx::QuadVertexFormat::Position3DNormalUv);
     rex::gfx::StaticMeshComponent& smc = entity.add_component<rex::gfx::StaticMeshComponent>(rsl::move(mesh));
     entity.component<rex::gfx::TransformComponent>().translation = pos;
     smc.set_material(m_primitive_material.get());

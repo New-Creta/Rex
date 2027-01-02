@@ -1,0 +1,57 @@
+#pragma once
+
+#include "rex_engine/gfx/rendering/render_pass.h"
+
+#include "rex_engine/gfx/resources/constant_buffer.h"
+#include "rex_engine/gfx/resources/static_mesh.h"
+
+#include "rex_std/memory.h"
+
+namespace rex
+{
+	namespace gfx
+	{
+		struct UpscalePassCreationInfo
+		{
+			RenderTargetBase* src_render_target;
+			RenderTargetBase* dst_render_target;
+		};
+
+		// Copies the source render target onto the destination render target.
+		// The source is upscaled with point sampling, keeping its aspect ratio.
+		// When the destination is big enough, the source is scaled by a whole number, so every source pixel covers the same amount of destination pixels.
+		// The area of the destination not covered by the source is filled with black.
+		class UpscalePass : public RenderPass
+		{
+		public:
+			UpscalePass(const UpscalePassCreationInfo& creationInfo);
+
+			void render(rex::gfx::RenderContext* renderCtx);
+
+		private:
+			RenderPassDesc create_desc(const UpscalePassCreationInfo& creationInfo) const;
+
+			void init(const UpscalePassCreationInfo& creationInfo);
+
+			void init_shader_params(const UpscalePassCreationInfo& creationInfo);
+
+			// Calculate where on the destination the source gets drawn and upload it to the gpu
+			void update_dst_rect(RenderContext* renderCtx, s32 dstWidth, s32 dstHeight);
+
+		private:
+			// Covers the entire destination
+			rsl::unique_ptr<StaticMesh> m_screen_quad;
+
+			// Holds the rect on the destination the source is drawn to
+			rsl::unique_ptr<rex::gfx::ConstantBuffer> m_metadata_cb;
+
+			ResourceView* m_src_shader_resource_view;
+			RenderTargetBase* m_src_render_target_texture;
+			RenderTargetBase* m_dst_render_target_texture;
+
+			// The destination size the rect was last calculated for, so it only gets recalculated when the destination resizes
+			s32 m_cached_dst_width;
+			s32 m_cached_dst_height;
+		};
+	}
+}

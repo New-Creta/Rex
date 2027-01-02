@@ -6,7 +6,7 @@ namespace rex
 {
   namespace gfx
   {
-    // A gpu resource can only be in a single resource state
+    // A gpu resource is in a single resource state, which can be a combination of read states
     // Depending on the resource state, the driver can optimize where the resource is put in memory
     enum class ResourceState
     {
@@ -38,5 +38,11 @@ namespace rex
 
       Present = Common,
     };
+
+    // Combine read states, eg. for a buffer that's read both as a constant buffer and as a shader resource
+    constexpr ResourceState operator|(ResourceState lhs, ResourceState rhs)
+    {
+      return static_cast<ResourceState>(static_cast<int>(lhs) | static_cast<int>(rhs));
+    }
   }
 }

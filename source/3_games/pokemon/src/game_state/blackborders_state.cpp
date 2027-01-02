@@ -9,62 +9,50 @@ namespace pokemon
 	namespace
 	{
 		// The black bars are shown for 64 frames before the shooting star starts
-		constexpr s32 g_finished_frame = 64;
+		constexpr s32 g_num_black_borders_frames = 64;
 	}
 
 	BlackBordersState::BlackBordersState(GameContext& ctx)
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
-		, m_ctx(ctx)
+		: m_ctx(ctx)
 	{
 
 	}
 
-	void BlackBordersState::begin()
+	void BlackBordersState::build_program(FrameProgram& program)
 	{
+		// Step: draw the black bars and load the graphics of the intro
+		program.add_instant([this]()
+			{
+				rex::gfx::Lcd& lcd = m_ctx.lcd;
 
+				lcd.disable_lcd();
+				intro_draw_black_bars();
+				load_intro_graphics();
+				lcd.enable_lcd();
+
+				rex::gfx::LcdRegisters registers = lcd.registers();
+				registers.lcdc.window_enable = false;
+				registers.lcdc.bg_tile_map_1 = true;
+				lcd.set_registers(registers);
+			});
+		// Step: show only the black bars for a while
+		program.add_delay_frames(g_num_black_borders_frames);
 	}
-	GameState BlackBordersState::tick(s32 frameIdx)
+	GameState BlackBordersState::next_state() const
 	{
-		if (frameIdx == 0)
-		{
-			Hardware& hw = m_ctx.hw;
-
-			hw.disable_lcd();
-			intro_draw_black_bars();
-			load_intro_graphics();
-			hw.enable_lcd();
-			hw.rLCDC &= ~lcd::g_lcdc_window_enable;
-			hw.rLCDC |= lcd::g_lcdc_bg_map_9c00;
-		}
-
-		if (frameIdx == g_finished_frame)
-		{
-			return GameState::GamefreakLogo;
-		}
-
-		return GameState::BlackBorders;
-	}
-	void BlackBordersState::end()
-	{
-
+		return GameState::GamefreakLogo;
 	}
 
 	void BlackBordersState::intro_draw_black_bars()
 	{
-		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
+		ScreenTileMap& screen_tile_map = m_ctx.screen_tile_map;
 
 		// IntroClearScreen
-		for (s32 i = 0; i < g_bg_map_width * constants::g_screen_height_in_tiles; ++i)
-		{
-			*hw.vram(static_cast<u16>(vram::vBGMap1 + i)) = 0;
-		}
+		lcd.fill_tile_ids(vram::vBGMap1, 0, g_bg_map_width * constants::g_screen_height_in_tiles);
 
 		// IntroPlaceBlackTiles
-		auto place_black_tiles = [](u8* dst, s32 count)
+		auto place_black_tiles = [](rex::TileID* dst, s32 count)
 			{
 				for (s32 i = 0; i < count; ++i)
 				{
@@ -72,18 +60,16 @@ namespace pokemon
 				}
 			};
 
-		place_black_tiles(hw.coord(0, 0), constants::g_screen_width_in_tiles * 4);
-		place_black_tiles(hw.coord(0, 14), constants::g_screen_width_in_tiles * 4);
-		for (s32 i = 0; i < g_bg_map_width * 4; ++i)
-		{
-			*hw.vram(static_cast<u16>(vram::vBGMap1 + i)) = 1;
-			*hw.vram(static_cast<u16>(vram::vBGMap1 + 14 * g_bg_map_width + i)) = 1;
-		}
+		place_black_tiles(screen_tile_map.screen_tile_id(0, 0), constants::g_screen_width_in_tiles * 4);
+		place_black_tiles(screen_tile_map.screen_tile_id(0, 14), constants::g_screen_width_in_tiles * 4);
+		lcd.fill_tile_ids(vram::vBGMap1, 1, g_bg_map_width * 4);
+		lcd.fill_tile_ids(vram::vBGMap1 + 14 * g_bg_map_width, 1, g_bg_map_width * 4);
+		screen_tile_map.transfer_bg_map();
 	}
 
 	void BlackBordersState::load_intro_graphics()
 	{
-		Hardware& hw = m_ctx.hw;
+		rex::gfx::Lcd& lcd = m_ctx.lcd;
 		const GfxLibrary& gfx = m_ctx.gfx;
 
 		// FightIntroBackMon: gengar.2bpp followed by a blank tile
@@ -105,11 +91,11 @@ namespace pokemon
 			front_mon.insert(front_mon.end(), frame.begin(), frame.end());
 		}
 
-		REX_ASSERT_X(back_mon.size() + game_freak_intro.size() <= tiles(lcd::g_num_tiles_per_block), "Intro graphics don't fit in vChars2");
+		REX_ASSERT_X(back_mon.size() + game_freak_intro.size() <= tiles_to_bytes(lcd::g_num_tiles_per_block), "Intro graphics don't fit in vChars2");
 
-		hw.copy_video_data(vram::vChars2, back_mon.data(), back_mon.size());
-		hw.copy_video_data(static_cast<u16>(vram::vChars2 + back_mon.size()), game_freak_intro.data(), game_freak_intro.size());
-		hw.copy_video_data(vram::vChars1, game_freak_intro.data(), game_freak_intro.size());
-		hw.copy_video_data(vram::vChars0, front_mon.data(), front_mon.size());
+		lcd.write_tile_data(vram::vChars2, back_mon.data(), back_mon.size());
+		lcd.write_tile_data(vram::vChars2 + back_mon.size(), game_freak_intro.data(), game_freak_intro.size());
+		lcd.write_tile_data(vram::vChars1, game_freak_intro.data(), game_freak_intro.size());
+		lcd.write_tile_data(vram::vChars0, front_mon.data(), front_mon.size());
 	}
 }

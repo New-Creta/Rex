@@ -1,0 +1,7 @@
+[
+  { "name": "move_cursor_up",         "key": "UpArrow",   "type": "Pressed" },
+  { "name": "move_cursor_down",       "key": "DownArrow", "type": "Pressed" },
+  { "name": "confirm",                "key": "X",         "type": "Pressed" },
+  { "name": "confirm",                "key": "Return",    "type": "Pressed" },
+  { "name": "return_to_title_screen", "key": "Z",         "type": "Pressed" }
+]

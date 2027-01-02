@@ -90,6 +90,10 @@ namespace rex
 		{
 			m_parameters_store->set(name, view);
 		}
+		void RenderPass::set(rsl::string_view name, const GpuBuffer* buffer, s32 bufferOffset)
+		{
+			m_parameters_store->set(name, buffer, bufferOffset);
+		}
 
 		s32 RenderPass::slot(rsl::string_view name) const
 		{

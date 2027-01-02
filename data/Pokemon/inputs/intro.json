@@ -1,0 +1,5 @@
+[
+  { "name": "skip", "key": "X", "type": "Pressed" },
+  { "name": "skip", "key": "Return", "type": "Pressed" },
+  { "name": "skip", "combo": [ "UpArrow", "BackSpace", "Z" ], "type": "Pressed" }
+]

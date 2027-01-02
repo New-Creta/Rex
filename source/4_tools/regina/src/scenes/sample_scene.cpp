@@ -69,12 +69,12 @@ namespace regina
     box_entity.add_component<rex::gfx::StaticMeshComponent>(rsl::move(box)).set_material(m_primitive_material.get());
     box_entity.component<rex::gfx::TransformComponent>().scale *= 2.0f;
 
-    auto quad     = rex::gfx::mesh_factory::create_quad(10.0f, 10.0f);
+    auto quad     = rex::gfx::mesh_factory::create_quad(10.0f, 10.0f, rex::gfx::QuadVertexFormat::Position3DNormalUv);
     rex::gfx::Entity quad_entity = add_entity();
     quad_entity.add_component<rex::gfx::StaticMeshComponent>(rsl::move(quad)).set_material(m_primitive_material.get());
     quad_entity.component<rex::gfx::TransformComponent>().translation.z -= 2.0f;
-    quad_entity.component<rex::gfx::TransformComponent>().translation.x -= 5.0f;
-    quad_entity.component<rex::gfx::TransformComponent>().translation.y += 5.0f;
+    quad_entity.component<rex::gfx::TransformComponent>().translation.x -= 1.0f;
+    quad_entity.component<rex::gfx::TransformComponent>().translation.y += 1.8f;
     quad_entity.component<rex::gfx::TransformComponent>().scale.x *= 0.8f;
     quad_entity.component<rex::gfx::TransformComponent>().scale.y *= 0.64f;
     

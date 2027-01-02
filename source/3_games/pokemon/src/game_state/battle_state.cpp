@@ -2,26 +2,13 @@
 
 namespace pokemon
 {
-	BattleState::BattleState()
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
+	void BattleState::build_program(FrameProgram& program)
 	{
-
+		// Battles aren't ported yet, stay in this state forever
+		program.add([](s32) { return StepResult::Continue; });
 	}
-
-	void BattleState::begin()
+	GameState BattleState::next_state() const
 	{
-
-	}
-	GameState BattleState::tick(s32 frameIdx)
-	{
-		return GameState::Battle;
-	}
-	void BattleState::end()
-	{
-
+		return GameState::Overworld;
 	}
 }

@@ -30,11 +30,13 @@ namespace rex
 		}
 
 		SceneRenderer2D::SceneRenderer2D()
-			: m_lcd_frame(nullptr)
+			: m_lcd(nullptr)
 		{
+			// Everything is drawn at the Game Boy's native resolution
+			// The upscale pass upscales it to the back buffer afterwards
 			m_render_target = rex::gfx::gal::instance()->create_render_target(
-				gal::instance()->back_buffer_width(),
-				gal::instance()->back_buffer_height(),
+				lcd::g_screen_width_px,
+				lcd::g_screen_height_px,
 				TextureFormat::Unorm4Srgb
 				);
 			auto render_ctx = gal::instance()->new_render_ctx(nullptr, "Initialize 2D Scene Renderer Render Target");
@@ -62,11 +64,11 @@ namespace rex
 			// draw the UI
 			//m_ui_pass = rex::gfx::renderer::instance()->add_render_pass(rsl::make_unique<UiPass>());
 
-			// composite the final render target based on input of above
-			CompositePassCreationInfo compositepass_creation_info{};
-			compositepass_creation_info.dst_render_target = rex::gfx::gal::instance()->backbuffer_rendertarget();
-			compositepass_creation_info.src_render_target = m_render_target.get();
-			m_composite_pass = rsl::make_unique<CompositePass>(compositepass_creation_info);
+			// upscale the final render target onto the back buffer
+			UpscalePassCreationInfo upscalepass_creation_info{};
+			upscalepass_creation_info.dst_render_target = rex::gfx::gal::instance()->backbuffer_rendertarget();
+			upscalepass_creation_info.src_render_target = m_render_target.get();
+			m_upscale_pass = rsl::make_unique<UpscalePass>(upscalepass_creation_info);
 
 			// draws a Game Boy frame directly from video memory
 			LcdPassCreationInfo lcdpass_creation_info{};
@@ -88,9 +90,9 @@ namespace rex
 			render_ctx->transition_buffer(m_palettes_cb.get(), ResourceState::VertexAndConstantBuffer);
 		}
 
-		void SceneRenderer2D::set_lcd_frame(const LcdFrame* frame)
+		void SceneRenderer2D::set_lcd(const Lcd* lcd)
 		{
-			m_lcd_frame = frame;
+			m_lcd = lcd;
 		}
 
 		void SceneRenderer2D::new_frame()
@@ -102,16 +104,13 @@ namespace rex
 		{
 			auto render_ctx = gal::instance()->new_render_ctx(nullptr, "2D Scene Render");
 
-			// This is likely not needed
-			BackBufferRenderTarget* render_target = rex::gfx::gal::instance()->backbuffer_rendertarget();
-			render_ctx->set_render_target(render_target);
-			render_ctx->clear_render_target(render_target);
-
+			// The back buffer doesn't need clearing, the upscale pass writes every one of its pixels
 			render_ctx->transition_buffer(m_render_target.get(), ResourceState::RenderTarget);
+			render_ctx->set_render_target(m_render_target.get());
 			render_ctx->clear_render_target(m_render_target.get());
 
-			f32 render_target_width = static_cast<f32>(render_target->width());
-			f32 render_target_height = static_cast<f32>(render_target->height());
+			f32 render_target_width = static_cast<f32>(m_render_target->width());
+			f32 render_target_height = static_cast<f32>(m_render_target->height());
 
 			rex::gfx::Viewport viewport = { glm::vec2(0.0f, 0.0f), glm::vec2(render_target_width, render_target_height), 0.0f, 1.0f };
 			render_ctx->set_viewport(viewport);
@@ -119,9 +118,9 @@ namespace rex
 			rex::gfx::ScissorRect rect = { 0, 0, render_target_width, render_target_height };
 			render_ctx->set_scissor_rect(rect);
 
-			if (m_lcd_frame)
+			if (m_lcd)
 			{
-				m_lcd_pass->render(render_ctx.get(), *m_lcd_frame);
+				m_lcd_pass->render(render_ctx.get(), *m_lcd);
 			}
 			else
 			{
@@ -130,7 +129,7 @@ namespace rex
 				render_dynamic_animations(render_ctx.get());
 			}
 
-			m_composite_pass->render(render_ctx.get());
+			m_upscale_pass->render(render_ctx.get());
 		}
 
 		SpriteRenderProxy* SceneRenderer2D::create_sprite_proxy()

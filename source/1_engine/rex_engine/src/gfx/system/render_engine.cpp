@@ -14,13 +14,13 @@ namespace rex
 
     void RenderEngine::new_frame(const PerFrameBackbufferInfo& backbufferInfo)
     {
-      m_upload_buffer->reset();
       m_backbuffer_info = backbufferInfo;
       api_new_frame();
     }
     void RenderEngine::end_frame()
     {
       api_end_frame();
+      m_upload_buffer->reset();
     }
 
     RenderTarget* RenderEngine::current_backbuffer()

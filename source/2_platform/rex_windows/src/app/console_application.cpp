@@ -87,9 +87,16 @@ namespace rex
           m_input.update();
         }
 
-        m_on_update();
-
+        // Dispatch before updating the app, so it sees the input of the current engine frame
         event_system::instance()->dispatch_queued_events();
+
+        // The app could've been asked to quit by one of the events, don't update it again after that
+        if(m_app_instance->is_marked_for_destroy())
+        {
+          return;
+        }
+
+        m_on_update();
       }
 
       void shutdown()

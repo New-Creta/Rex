@@ -12,19 +12,19 @@ namespace pokemon
 {
 	enum class StepResult
 	{
-		Next, // The step is done, continue with the next step in the same frame
-		Wait, // The step isn't done yet, call it again next frame
+		Done, // The step is done, move on to the next step in the same frame
+		Continue, // The step isn't done yet, it continues next frame by getting called again
 	};
 
 	// The original game is written as straight-line code that waits for frames (DelayFrames, CheckForUserInterruption, ...)
 	// and jumps around with labels. A FrameProgram lets a game state write the same code, step by step, without blocking the engine.
 	//
-	// Every frame, steps are executed in order until a step returns Wait.
+	// Every frame, steps are executed in order until a step returns Continue.
 	// Each step gets the number of frames it has been waiting for, which is 0 the first time it's called.
 	// Steps can jump to a label, like a "jp" in the original code.
 	//
-	// A game state builds its program when it begins and clears it when it ends,
-	// so only the program of the active state takes up memory.
+	// There's a single program, owned by the game session. It's cleared and built again by every game state that becomes active,
+	// so only the steps of the active state take up memory.
 	class FrameProgram
 	{
 	public:
@@ -41,8 +41,10 @@ namespace pokemon
 		void add_delay_frames(s32 numFrames);
 
 		// Jump to a label. Only valid to call from within a step.
-		// When the step returns, execution continues from the label
+		// When the step returns, the program goes on from the label
 		void jump(rsl::string_view label);
+		// Finish the program, skipping all steps that are left. Only valid to call from within a step.
+		void exit();
 
 		// Run the program for a single frame
 		void run_frame();
@@ -50,7 +52,8 @@ namespace pokemon
 		// Returns true once the last step has finished
 		bool is_finished() const;
 
-		// Remove all steps and labels, releasing their memory
+		// Remove all steps and labels, releasing their memory.
+		// Not valid to call from within a step, as it'd destroy the step that's running
 		void clear();
 
 	private:
@@ -62,7 +65,7 @@ namespace pokemon
 
 		rsl::vector<Step> m_steps;
 		rsl::unordered_map<rsl::string, s32> m_labels;
-		s32 m_pc = 0;
+		s32 m_step_counter = 0;
 		s32 m_jump_target = -1;
 	};
 }

@@ -17,20 +17,20 @@ namespace rex
 		Tilemap& operator=(const Tilemap&) = delete;
 		Tilemap& operator=(Tilemap&&) = default;
 
-		void set(const u8* data, s32 len, s32 offset);
-		void set(s32 offset, u8 value);
+		void set(const TileID* data, s32 len, s32 offset);
+		void set(s32 offset, TileID value);
 
 		TileCount width() const;
 		TileCount height() const;
 
 		s32 num_tiles() const;
-		const u8* tiles() const;
+		const TileID* tiles() const;
 
 	protected:
-		void init_tiles(rsl::unique_array<u8>&& tiles);
+		void init_tiles(rsl::unique_array<TileID>&& tiles);
 
 	private:
 		rsl::point<TileCount> m_size;
-		rsl::unique_array<u8> m_tiles;
+		rsl::unique_array<TileID> m_tiles;
 	};
 }

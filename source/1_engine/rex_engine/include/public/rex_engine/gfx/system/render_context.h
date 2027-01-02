@@ -16,6 +16,7 @@
 #include "rex_engine/gfx/resources/constant_buffer.h"
 #include "rex_engine/gfx/resources/clear_state.h"
 #include "rex_engine/gfx/resources/structured_buffer.h"
+#include "rex_engine/gfx/resources/gpu_buffer.h"
 
 #include "rex_engine/gfx/system/command_allocator.h"
 #include "rex_engine/gfx/system/view_heap.h"
@@ -103,6 +104,8 @@ namespace rex
 			virtual void transition_buffer(DepthStencilBuffer* resource, ResourceState state) = 0;
 			// Transition a structured buffer's resource state
 			virtual void transition_buffer(StructuredBuffer* resource, ResourceState state) = 0;
+			// Transition a gpu buffer's resource state
+			virtual void transition_buffer(GpuBuffer* resource, ResourceState state) = 0;
 			// Set the render target of the context
 			virtual void set_render_target(RenderTargetBase* colorRenderTarget, DepthStencilBuffer* depthRenderTarget) = 0;
 			// Clear the render target of the context
@@ -164,6 +167,8 @@ namespace rex
 			// Update an structured buffer's data
 			virtual void update_buffer(StructuredBuffer* buffer, const void* data, rsl::memory_size size) = 0;
 			virtual void update_buffer(StructuredBuffer* buffer, const void* data, rsl::memory_size size, s32 offset) = 0;
+			// Update part of a gpu buffer's data
+			virtual void update_buffer(GpuBuffer* buffer, const void* data, rsl::memory_size size, s32 offset) = 0;
 
 			// Allocate a section of the upload buffer to the user to copy directly into
 			virtual UploadDataAllocation allocate_upload_region(rsl::memory_size size) = 0;

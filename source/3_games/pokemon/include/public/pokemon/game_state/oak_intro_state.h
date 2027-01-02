@@ -7,13 +7,7 @@ namespace pokemon
 	class OakIntroState : public StateTask
 	{
 	public:
-		OakIntroState();
-
-		void begin();
-		GameState tick(s32 frameIdx);
-		void end();
-
-	private:
-
+		void build_program(FrameProgram& program) override;
+		GameState next_state() const override;
 	};
 }

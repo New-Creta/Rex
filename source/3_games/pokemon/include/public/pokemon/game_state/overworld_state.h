@@ -21,9 +21,10 @@ namespace pokemon
 	public:
 		explicit OverworldState(GameContext& ctx);
 
-		void begin();
-		GameState tick(s32 frameIdx);
-		void end();
+		void build_program(FrameProgram& program) override;
+		void begin() override;
+		void end() override;
+		GameState next_state() const override;
 
 	private:
 		SaveFile load_startup_savefile() const;

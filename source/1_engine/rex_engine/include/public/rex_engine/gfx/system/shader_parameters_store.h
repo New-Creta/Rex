@@ -125,6 +125,7 @@ namespace rex
         class Texture2D;
         class Sampler2D;
         class StructuredBuffer;
+        class GpuBuffer;
 
         // Describes the information needed to construct a shader parameter store
         struct ShaderParametersStoreDesc
@@ -157,6 +158,9 @@ namespace rex
             void set(rsl::string_view name, const Sampler2D* sampler);
             void set(rsl::string_view name, const StructuredBuffer* sb);
             void set(rsl::string_view name, const ResourceView* view);
+            // Point a constant buffer parameter at data that lives at an offset in bytes inside a gpu buffer
+            // The parameter has to be a constant buffer and the offset a multiple of g_constant_buffer_alignment
+            void set(rsl::string_view name, const GpuBuffer* buffer, s32 bufferOffset);
 
             // Return the location of a resource
             ShaderParameterLocation location(rsl::string_view name) const;

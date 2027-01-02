@@ -441,6 +441,7 @@ namespace Sharpmake.Generators.Generic
                     foreach (Project.Configuration config in Context.Configuration.ResolvedDependencies)
                     {
                         if (config.Output != Project.Configuration.OutputType.Utility && 
+                            config.Output != Project.Configuration.OutputType.None && 
                             config.Output != Project.Configuration.OutputType.DotNetWindowsApp &&
                             config.Output != Project.Configuration.OutputType.DotNetClassLibrary &&
                             config.Output != Project.Configuration.OutputType.DotNetConsoleApp
@@ -819,7 +820,11 @@ namespace Sharpmake.Generators.Generic
                 public ProjectFileConfig(Project.Configuration config)
                 {
                     name = config.Name;
-                    ninja_file = GetPerConfigFilePath(config);
+                    // Header only projects don't generate a ninja file as there's nothing to build.
+                    // An empty ninja file tells the build pipeline to skip them.
+                    ninja_file = config.Output == Project.Configuration.OutputType.None
+                        ? ""
+                        : GetPerConfigFilePath(config);
                     output_path = Path.Combine(config.TargetPath, config.TargetFileFullNameWithExtension);
                     dependencies = GetBuildDependencies(config);
                     runtime_dependencies = GetRuntimeDependencies(config);
@@ -851,11 +856,6 @@ namespace Sharpmake.Generators.Generic
 
         private List<string> UnityExcludedFiles = new List<string>();
 
-        // It's possible a user downloaded a zip from github instead of cloning
-        // In that case, the directory is invalid and repo is null
-        private static Repository Repo = Repository.IsValid(Directory.GetCurrentDirectory()) 
-            ? new Repository(Directory.GetCurrentDirectory()) 
-            : null;
         RepositoryStatus RepoStatus = null;
 
 
@@ -913,60 +913,30 @@ namespace Sharpmake.Generators.Generic
         private static bool IsFileModifiedFromGit(RepositoryStatus status, string filepath)
         {
             // If we're not working from a git repository, we can't check if a file is modified
-            if (Repo == null)
+            GitFileStatus gitStatus = GitFileStatus.Instance;
+            if (gitStatus == null)
             {
                 return false;
             }
 
-            bool modifiedOrAdded = false;
-            modifiedOrAdded = status.Added.Where(entry => Util.PathIsSame(Path.Combine(Repo.Info.WorkingDirectory, entry.FilePath), filepath)).ToList().Count > 0;
-            if (modifiedOrAdded)
-            {
-                return true;
-            }
-            modifiedOrAdded = status.Modified.Where(entry =>  Util.PathIsSame(Path.Combine(Repo.Info.WorkingDirectory, entry.FilePath), filepath)).ToList().Count > 0;
-            if (modifiedOrAdded)
-            {
-                return true;
-            }
-            modifiedOrAdded = status.Staged.Where(entry =>  Util.PathIsSame(Path.Combine(Repo.Info.WorkingDirectory, entry.FilePath), filepath)).ToList().Count > 0;
-            if (modifiedOrAdded)
-            {
-                return true;
-            }
-            modifiedOrAdded = status.RenamedInIndex.Where(entry =>  Util.PathIsSame(Path.Combine(Repo.Info.WorkingDirectory, entry.FilePath), filepath)).ToList().Count > 0;
-            if (modifiedOrAdded)
-            {
-                return true;
-            }
-            modifiedOrAdded = status.RenamedInWorkDir.Where(entry =>  Util.PathIsSame(Path.Combine(Repo.Info.WorkingDirectory, entry.FilePath), filepath)).ToList().Count > 0;
-            if (modifiedOrAdded)
-            {
-                return true;
-            }
-
-            return false;
+            return gitStatus.IsModified(filepath);
         }
 
         private static bool IsFileNotInRepo(string filepath)
         {
             // If we're not working from a git repository, we can't check if a file is modified
-            if (Repo == null)
+            GitFileStatus gitStatus = GitFileStatus.Instance;
+            if (gitStatus == null)
             {
                 return true;
             }
 
-            // Set the ignore case config value to true or we get errors here
-            Repo.Config.Set("core.ignorecase", true);
-            FileStatus status = Repo.RetrieveStatus(filepath);
-            return (status & FileStatus.NewInWorkdir) != 0;
+            return gitStatus.IsUntracked(filepath);
         }
 
         public NinjaProject()
         {
-            // Ignore case here or we get errors
-            Repo.Config.Set("core.ignorecase", true);
-            RepoStatus = Repo?.RetrieveStatus();
+            RepoStatus = GitFileStatus.Instance?.Status;
         }
 
         // This is the main generation function for ninja project files
@@ -985,9 +955,9 @@ namespace Sharpmake.Generators.Generic
             {
                 GenerationContext context = new GenerationContext(builder, projectFilePath, project, config, RepoStatus);
 
-                if (config.Output == Project.Configuration.OutputType.Utility)
+                if (config.Output == Project.Configuration.OutputType.Utility || config.Output == Project.Configuration.OutputType.None)
                 {
-                    continue; // We don't need to generate anything for utility projects as they don't produce an output
+                    continue; // We don't need to generate anything for utility projects nor header only projects as they don't produce an output
                 }
 
                 if (config.Output == Project.Configuration.OutputType.Dll && context.Compiler == Compiler.GCC)
@@ -1168,6 +1138,11 @@ namespace Sharpmake.Generators.Generic
 
             foreach (var config in configuration.ResolvedDependencies)
             {
+                if (config.Output == Project.Configuration.OutputType.None)
+                {
+                    continue;
+                }
+
                 string projectPath = FullProjectPath(config.Project);
                 buildDependencies.Add(projectPath);
             }

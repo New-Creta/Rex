@@ -19,20 +19,25 @@ namespace rex
     return mem_as_bytes;
   }
 
-  // Example:
+  // Round a value or address up to the next multiple of alignment, alignment has to be a power of 2.
+  // A value that's already a multiple of alignment is returned as is.
   //
-  // round up to nearest multiple of 256.
-  // We do this by adding 255 and then masking off
-  // the lower 2 bytes which store all bits < 256.
+  // Example: align(300, 256)
   //
-  // Suppose byteSize = 300.
+  // mask = 256 - 1 = 255 = 0x00FF   (all bits below 256)
   //
   // (300 + 255) & ~255
   // 555 & ~255
-  // 0x022B & ~0x00ff
-  // 0x022B & 0xff00
+  // 0x022B & ~0x00FF
+  // 0x022B & 0xFF00
   // 0x0200
   // 512
+  //
+  // More examples:
+  // align(256, 256) == 256  (already aligned, nothing changes)
+  // align(257, 256) == 512
+  // align(90, 4)    == 92
+  // align(360, 4)   == 360
 
   template <typename T>
   constexpr T align(T addr, card32 alignment)

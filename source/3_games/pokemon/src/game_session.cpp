@@ -3,9 +3,12 @@
 #include "rex_engine/cmdline/cmdline.h"
 #include "rex_engine/diagnostics/assert.h"
 #include "rex_engine/diagnostics/log.h"
+#include "rex_engine/engine/engine.h"
+#include "rex_engine/frameinfo/frameinfo.h"
 
-#include "rex_engine/gfx/rendering/palettes.h"
 #include "rex_engine/gfx/rendering/scene_renderer_2d.h"
+
+#include "rex_std/algorithm.h"
 
 #include "pokemon/game_state/battle_state.h"
 #include "pokemon/game_state/blackborders_state.h"
@@ -16,6 +19,7 @@
 #include "pokemon/game_state/overworld_state.h"
 #include "pokemon/game_state/start_menu_state.h"
 #include "pokemon/game_state/title_screen_state.h"
+#include "pokemon/system/home_routines.h"
 
 namespace pokemon
 {
@@ -23,6 +27,12 @@ namespace pokemon
 
 	namespace
 	{
+		// The Game Boy's CPU runs at 4194304 Hz and it takes 70224 cycles to draw a single frame
+		constexpr f32 g_gameboy_frames_per_second = 59.73f;
+
+		// The original game never skips a frame, if we hitch (eg. while loading), don't try to catch up with all the time that passed
+		constexpr f32 g_max_pending_frames = 4.0f;
+
 		// A state that finishes hands over to the next state within the same frame,
 		// the same way the original game's code flows from one routine into the next.
 		// No frame of the original game goes through this many states.
@@ -30,59 +40,81 @@ namespace pokemon
 	}
 
 	GameSession::GameSession()
-		: m_hw()
-		, m_joypad()
+		: m_lcd()
+		, m_screen_tile_map(m_lcd)
+		, m_input()
 		, m_gfx()
-		, m_ctx{ m_hw, m_joypad, m_gfx }
-		, m_clock()
-		, m_state_info()
+		, m_palettes(m_lcd)
+		, m_ctx{ m_lcd, m_screen_tile_map, m_input, m_gfx, m_palettes }
+		, m_num_pending_frames(0.0f)
+		, m_active_state()
 	{
 		init_globals();
-		init_hardware();
+		init_lcd();
 		init_state_tree();
 	}
 	GameSession::~GameSession()
 	{
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(nullptr);
+		rex::gfx::scene_renderer::instance()->set_lcd(nullptr);
 	}
 
 	void GameSession::post_init()
 	{
-		m_state_tree.at(m_state_info.state)->begin();
+		enter_state(m_active_state.state);
 	}
 
 	void GameSession::update()
 	{
-		const s32 num_frames = m_clock.advance();
-		for (s32 i = 0; i < num_frames; ++i)
+		const rex::DeltaTime& delta_time = rex::engine::instance()->frame_info().delta_time();
+		m_num_pending_frames += delta_time.to_seconds() * g_gameboy_frames_per_second;
+		m_num_pending_frames = rsl::clamp_max(m_num_pending_frames, g_max_pending_frames);
+
+		if (m_num_pending_frames < 1.0f)
 		{
-			run_frame();
+			return;
 		}
+
+		// Never run more than 1 frame per update, otherwise all of them would see the same input.
+		// If there are more pending, the next updates catch up
+		m_num_pending_frames -= 1.0f;
+		run_frame();
+		m_input.end_frame();
 	}
 
 	void GameSession::init_globals()
 	{
-		// The colours of the original Game Boy. Swap this file to recolour the game.
-		rex::gfx::scene_renderer::instance()->set_palettes(rex::gfx::load_screen_palettes("Pokemon/palettes/dmg.json"));
-
 		// The screen shows the emulated LCD, unless a game state says otherwise
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(&m_hw.lcd());
+		rex::gfx::scene_renderer::instance()->set_lcd(&m_lcd);
 	}
-	void GameSession::init_hardware()
+	void GameSession::init_lcd()
 	{
 		// Init, home/init.asm
-		m_hw.hSCX = 0;
-		m_hw.hSCY = 0;
-		// move the window off-screen
-		m_hw.hWY = 144;
-		m_hw.rWY = 144;
-		m_hw.rWX = 7;
+		m_lcd.set_bg_scroll_x(0);
+		m_lcd.set_bg_scroll_y(0);
+		// The window is a second layer, drawn on top of the background. Nothing should show up in it yet, so start with it hidden.
+		//
+		// The window covers the screen from line wy down to the bottom. The screen's lines are 0-143, so hide_window puts it at line 144,
+		// right below the screen, and none of it is visible.
+		// The game hides and shows the window by moving it instead of turning it off and on, g_lcdc_default below keeps it turned on
+		m_lcd.hide_window();
 
-		m_hw.clear_bg_map(vram::vBGMap0);
-		m_hw.clear_bg_map(vram::vBGMap1);
+		clear_bg_map(m_lcd, vram::vBGMap0);
+		clear_bg_map(m_lcd, vram::vBGMap1);
 
-		m_hw.rLCDC = g_lcdc_default;
-		m_hw.hAutoBGTransferDest = vram::vBGMap1;
+		rex::gfx::LcdRegisters registers = m_lcd.registers();
+		// wx is the window's left edge plus 7, that's how the Game Boy's hardware works. So 7 lines the window up with the left edge of the screen.
+		// It has no effect while the window is hidden, but it means the game only has to change wy to show a window covering the full width
+		registers.wx = 7;
+		registers.lcdc = g_lcdc_default;
+		m_lcd.set_registers(registers);
+
+		m_screen_tile_map.set_bg_map_transfer_dest(vram::vBGMap1);
+
+		// predef LoadSGB
+		if (rex::cmdline::instance()->get_argument("DisableSuperGameBoy") ? false : true)
+		{
+			m_palettes.enable_sgb();
+		}
 	}
 	void GameSession::init_state_tree()
 	{
@@ -111,7 +143,7 @@ namespace pokemon
 		// -> Is loaded on top of overworld loop
 		// -> Keeps looping until battle has finished
 
-		m_state_info.state = rex::cmdline::instance()->get_argument("SkipFrontend")
+		m_active_state.state = rex::cmdline::instance()->get_argument("SkipFrontend")
 			? GameState::Overworld
 			: GameState::Copyright;
 
@@ -128,32 +160,41 @@ namespace pokemon
 
 	void GameSession::run_frame()
 	{
-		m_hw.vblank();
+		m_lcd.begin_frame();
 
 		for (s32 i = 0; i < g_max_state_transitions_per_frame; ++i)
 		{
-			StateTask& current_state_task = *m_state_tree.at(m_state_info.state);
-			GameState next_state = current_state_task.tick(m_state_info.num_frames_active);
+			m_active_state.program.run_frame();
 
-			if (next_state == m_state_info.state)
+			if (!m_active_state.program.is_finished())
 			{
-				m_state_info.num_frames_active++;
 				break;
 			}
 
-			transition_to(next_state);
+			transition_to(m_state_tree.at(m_active_state.state)->next_state());
 		}
+	}
 
-		m_hw.end_frame();
+	void GameSession::enter_state(GameState state)
+	{
+		m_active_state.state = state;
+
+		// The steps of the previous state refer to that state, remove them before the new state adds its own
+		m_active_state.program.clear();
+
+		StateTask& state_task = *m_state_tree.at(m_active_state.state);
+		state_task.begin();
+		state_task.build_program(m_active_state.program);
 	}
 
 	void GameSession::transition_to(GameState nextState)
 	{
-		REX_INFO(LogGameSession, "Transition from game state '{}' -> '{}'", rsl::enum_refl::enum_name(m_state_info.state), rsl::enum_refl::enum_name(nextState));
+		REX_INFO(LogGameSession, "Transition from game state '{}' -> '{}'", rsl::enum_refl::enum_name(m_active_state.state), rsl::enum_refl::enum_name(nextState));
 
-		m_state_tree.at(m_state_info.state)->end();
-		m_state_info.state = nextState;
-		m_state_info.num_frames_active = 0;
-		m_state_tree.at(m_state_info.state)->begin();
+		// Leave the old state
+		m_state_tree.at(m_active_state.state)->end();
+
+		// Enter the new state
+		enter_state(nextState);
 	}
 }

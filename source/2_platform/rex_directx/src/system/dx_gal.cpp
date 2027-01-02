@@ -27,6 +27,7 @@
 #include "rex_directx/resources/dx_render_target.h"
 #include "rex_directx/resources/dx_depth_stencil_buffer.h"
 #include "rex_directx/resources/dx_structured_buffer.h"
+#include "rex_directx/resources/dx_gpu_buffer.h"
 #include "rex_directx/shader_reflection/dx_shader_reflection.h"
 
 #include "rex_engine/gfx/graphics.h"
@@ -64,6 +65,13 @@
 
 #include "rex_directx/system/dx_render_engine.h"
 #include "rex_directx/system/dx_compute_engine.h"
+
+#include "rex_engine/gfx/core/gpu_alignment.h"
+
+// The engine's alignment rules have to match what DirectX 12 expects
+static_assert(rex::gfx::g_constant_buffer_alignment == D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, "The constant buffer alignment doesn't match DirectX 12's");
+static_assert(rex::gfx::g_byte_address_element_size == sizeof(rsl::uint32), "A byte address element doesn't match the size of DXGI_FORMAT_R32_TYPELESS");
+static_assert(rex::gfx::g_byte_address_view_alignment == D3D12_RAW_UAV_SRV_BYTE_ALIGNMENT, "The byte address view alignment doesn't match DirectX 12's");
 
 
 namespace rex
@@ -526,6 +534,14 @@ namespace rex
 
 			return sb;
 		}
+		rsl::unique_ptr<GpuBuffer>              DirectXInterface::create_gpu_buffer(rsl::memory_size size, rsl::string_view debugName)
+		{
+			// Shaders only read from it, so it doesn't need unordered access
+			wrl::ComPtr<ID3D12Resource> d3d_buffer = allocate_buffer(size);
+			d3d::set_debug_name_for(d3d_buffer.Get(), debugName);
+
+			return rsl::make_unique<DxGpuBuffer>(d3d_buffer, size);
+		}
 
 		// View creation
 		// -------------------------------------------
@@ -540,6 +556,12 @@ namespace rex
 			DxResourceView view = create_texture2d_srv(static_cast<ID3D12Resource*>(rt->api_object()));
 			rsl::unique_ptr<ResourceView> view_ptr = rsl::make_unique<DxResourceView>(view);
 			return resource_manager::instance()->store_shader_resource_view(rt, rsl::move(view_ptr));
+		}
+		rsl::unique_ptr<ResourceView> DirectXInterface::create_byte_address_view(const GpuBuffer* buffer, s32 offset, rsl::memory_size size)
+		{
+			ID3D12Resource* d3d_buffer = static_cast<ID3D12Resource*>(buffer->api_object());
+			DxResourceView view = d3d::to_dx12(cpu_view_heap(ResourceViewType::ByteAddress))->create_byte_address_srv(d3d_buffer, offset, size);
+			return rsl::make_unique<DxResourceView>(view);
 		}
 
 

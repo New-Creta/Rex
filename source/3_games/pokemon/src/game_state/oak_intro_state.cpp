@@ -4,27 +4,13 @@
 
 namespace pokemon
 {
-	OakIntroState::OakIntroState()
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
+	void OakIntroState::build_program(FrameProgram& /*program*/)
 	{
-
-	}
-
-	void OakIntroState::begin()
-	{
-
-	}
-	GameState OakIntroState::tick(s32 /*frameIdx*/)
-	{
+		// No steps, so the program is finished straight away
 		REX_STATIC_TODO("Port OakSpeech (engine/movie/oak_speech/oak_speech.asm), for now a new game starts in the overworld straight away");
-		return GameState::Overworld;
 	}
-	void OakIntroState::end()
+	GameState OakIntroState::next_state() const
 	{
-
+		return GameState::Overworld;
 	}
 }

@@ -29,6 +29,12 @@ namespace rex
         conf.AddProject<SharpmakeProject>(target);
       }
 
+      // The source code of the toolchain (ninja and sharpmake) is only added to Visual Studio
+      if (target.DevEnv.IsVisualStudio())
+      {
+        AddToolchainProjects(conf, target);
+      }
+
       if (ProjectGen.Settings.UnitTestsEnabled)
       {
         conf.AddProject<RexStdTest>(target);
@@ -59,6 +65,22 @@ namespace rex
 
       conf.AddProject<PokemonProject>(target);
       // conf.AddProject<PokemonOgProject>(target);
+    }
+
+    // Add the projects of the toolchain tools Rex keeps in source form (see toolchain.cs).
+    // They're not built when building the solution, build them explicitly from the project's context menu instead.
+    // - ninja is the build system every other project builds with, it can't be overwritten while those builds run.
+    //   Building it from Visual Studio runs build_toolchain.py, so the pipeline picks up the new build.
+    // - sharpmake's projects build into sharpmake's own folders, which only checks that they compile.
+    //   The pipeline only uses a new build of sharpmake after running "build_toolchain.py sharpmake".
+    private void AddToolchainProjects(Configuration conf, RexTarget target)
+    {
+      conf.AddProject<NinjaToolchainProject>(target, inactiveProject: true);
+
+      foreach (string projectFile in Toolchain.SharpmakeProjectFiles)
+      {
+        conf.AddProjectByPath(projectFile, Toolchain.SharpmakeSolutionFolder);
+      }
     }
 
     protected void GenerateTargets()

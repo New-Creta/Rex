@@ -49,6 +49,8 @@ namespace rex
       DxResourceView create_texture2d_srv(ID3D12Resource* resource);
       // Create a shader resource view pointing to a structured buffer and return a handle pointing to this view
       DxResourceView create_structured_buffer_srv(ID3D12Resource* resource, rsl::memory_size stride);
+      // Create a shader resource view that reads part of a buffer as a ByteAddressBuffer, offset and size are in bytes and multiples of 4
+      DxResourceView create_byte_address_srv(ID3D12Resource* resource, s32 offset, rsl::memory_size size);
 
       // Create a 2D texture sampler
       rsl::unique_ptr<DxSampler2D> create_sampler2d(const SamplerDesc& desc);

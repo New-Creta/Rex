@@ -291,7 +291,7 @@ namespace regina
 					// Get the relative vector from this first tile to the current tile
 					// Based on that, calculate which tile in the block we're currently processing
 					rsl::pointi32 coord_rel_to_block = coord - block_top_left;
-					u8 tile_idx = block.index_at(rsl::pointi8{ (s8)coord_rel_to_block.x, (s8)coord_rel_to_block.y });
+					rex::TileID tile_idx = block.index_at(rsl::pointi8{ (s8)coord_rel_to_block.x, (s8)coord_rel_to_block.y });
 
 					// Store the tile index in the cache
 					m_tilemap->set(current_tile_idx + x, tile_idx);

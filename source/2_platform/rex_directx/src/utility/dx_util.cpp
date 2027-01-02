@@ -5,6 +5,7 @@
 #include "rex_engine/memory/pointer_math.h"
 #include "rex_engine/engine/invalid_object.h"
 
+#include "rex_std/bit.h"
 #include "rex_std/bonus/utility.h"
 
 #include <d3dcompiler.h>
@@ -631,6 +632,21 @@ namespace rex
           break;
         }
 
+        // A combination of states (eg. VertexAndConstantBuffer | PixelShaderResource), convert every state on its own
+        u32 remaining_bits = static_cast<u32>(state);
+        if (rsl::popcount(remaining_bits) > 1)
+        {
+          D3D12_RESOURCE_STATES combined = D3D12_RESOURCE_STATE_COMMON;
+          while (remaining_bits != 0)
+          {
+            const u32 lowest_bit = 1u << rsl::countr_zero(remaining_bits);
+            combined |= to_dx12(static_cast<ResourceState>(lowest_bit));
+            remaining_bits &= ~lowest_bit; // this state is handled, move on to the next one
+          }
+          return combined;
+        }
+
+        REX_ASSERT("Unsupported resource state for directx 12: {}", remaining_bits);
         return invalid_obj<D3D12_RESOURCE_STATES>();
       }
       D3D12_COMMAND_LIST_TYPE to_dx12(GraphicsEngineType type)

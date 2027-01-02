@@ -45,6 +45,7 @@ namespace rex
       void transition_buffer(RenderTargetBase* resource, ResourceState state)                     override;
       void transition_buffer(DepthStencilBuffer* resource, ResourceState state)                   override;
       void transition_buffer(StructuredBuffer* resource, ResourceState state)                     override;
+      void transition_buffer(GpuBuffer* resource, ResourceState state)                            override;
 
       // Set the render target of the context
       void set_render_target(RenderTargetBase* colorRenderTarget, DepthStencilBuffer* depthRenderTarget) override;
@@ -102,6 +103,8 @@ namespace rex
       // Update a structured buffer's data
       void update_buffer(StructuredBuffer* buffer, const void* data, rsl::memory_size size) override;
       void update_buffer(StructuredBuffer* buffer, const void* data, rsl::memory_size size, s32 offset) override;
+      // Update part of a gpu buffer's data
+      void update_buffer(GpuBuffer* buffer, const void* data, rsl::memory_size size, s32 offset) override;
 
       // Allocate a section of the upload buffer to the user to copy directly into
       UploadDataAllocation allocate_upload_region(rsl::memory_size size) override;

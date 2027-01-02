@@ -107,9 +107,11 @@ namespace rex
       rsl::unique_ptr<Sampler2D>              create_sampler2d(const SamplerDesc& desc)                                                                       override;
       rsl::unique_ptr<UnorderedAccessBuffer>  create_unordered_access_buffer(rsl::memory_size size, const void* data = nullptr)                               override;
       rsl::unique_ptr<StructuredBuffer>       create_structured_buffer(rsl::memory_size stride, s32 numElements, const void* data = nullptr)                  override;
+      rsl::unique_ptr<GpuBuffer>              create_gpu_buffer(rsl::memory_size size, rsl::string_view debugName = "Gpu Buffer")                             override;
 
       // View creation
       ResourceView* create_srv(const RenderTargetBase* rt) override;
+      rsl::unique_ptr<ResourceView> create_byte_address_view(const GpuBuffer* buffer, s32 offset, rsl::memory_size size) override;
 
       // -------------------------
       // Resource creation from Direct X

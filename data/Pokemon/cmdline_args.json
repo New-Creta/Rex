@@ -14,5 +14,9 @@
     {
         "name": "SkipFrontend",
         "desc": "Skip the frontend (copyright screen, intro, title screen, main menu) and start straight into the overworld."
+    },
+    {
+        "name": "DisableSuperGameBoy",
+        "desc": "Render the game as if it was on a normal game boy (meaning black and white)."
     }
 ]

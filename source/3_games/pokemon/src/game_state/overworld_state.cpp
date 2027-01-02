@@ -22,21 +22,36 @@ namespace pokemon
 	}
 
 	OverworldState::OverworldState(GameContext& ctx)
-		: StateTask(
-			[this]() { begin(); },
-			[this](s32 frameIdx) { return tick(frameIdx); },
-			[this]() { end(); }
-		)
-		, m_ctx(ctx)
+		: m_ctx(ctx)
 		, m_active_map(nullptr)
 	{
 
 	}
 
+	void OverworldState::build_program(FrameProgram& program)
+	{
+		// Step: OverworldLoop, runs every frame and never finishes
+		program.add([this](s32 numFramesWaited)
+			{
+				if (numFramesWaited % g_num_frames_per_overworld_loop == 0)
+				{
+					// Tick all objects in the scene that require ticking
+					m_player_character->tick();
+				}
+
+				m_camera->set_pos(m_player_character->pos());
+
+				// this likely doesn't need to happen every frame..
+				update_render_info();
+
+				return StepResult::Continue;
+			});
+	}
+
 	void OverworldState::begin()
 	{
 		// The overworld isn't drawn through the emulated LCD yet, but through the scene renderer's tilemap and sprite passes
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(nullptr);
+		rex::gfx::scene_renderer::instance()->set_lcd(nullptr);
 
 		// The overworld stays loaded when another state takes over (eg. a battle is drawn on top of it)
 		// The player's input bindings can't be removed either, so the player has to stay alive
@@ -56,24 +71,14 @@ namespace pokemon
 		init_player(startup_save_file);
 		init_camera();
 	}
-	GameState OverworldState::tick(s32 frameIdx)
-	{
-		if (frameIdx % g_num_frames_per_overworld_loop == 0)
-		{
-			// Tick all objects in the scene that require ticking
-			m_player_character->tick();
-		}
-
-		m_camera->set_pos(m_player_character->pos());
-
-		// this likely doesn't need to happen every frame..
-		update_render_info();
-
-		return GameState::Overworld;
-	}
 	void OverworldState::end()
 	{
-		rex::gfx::scene_renderer::instance()->set_lcd_frame(&m_ctx.hw.lcd());
+		rex::gfx::scene_renderer::instance()->set_lcd(&m_ctx.lcd);
+	}
+	GameState OverworldState::next_state() const
+	{
+		// Nothing leaves the overworld yet, its program never finishes
+		return GameState::Overworld;
 	}
 
 	SaveFile OverworldState::load_startup_savefile() const
@@ -106,10 +111,9 @@ namespace pokemon
 		look_ahead.x = constants::g_camera_look_ahead.x;
 		look_ahead.y = constants::g_camera_look_ahead.y;
 
-		glm::vec2 zoom{};
-
-		zoom.x = static_cast<f32>(rex::gfx::gal::instance()->back_buffer_width() / constants::g_screen_width);
-		zoom.y = static_cast<f32>(rex::gfx::gal::instance()->back_buffer_height() / constants::g_screen_height);
+		// The scene is rendered at the Game Boy's native resolution and upscaled afterwards
+		// so every Game Boy pixel is exactly 1 pixel on the render target
+		glm::vec2 zoom(1.0f, 1.0f);
 
 		m_camera = rsl::make_unique<rex::gfx::Camera2D>(res_size, look_ahead, zoom);
 	}

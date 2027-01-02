@@ -203,7 +203,7 @@ namespace pokemon
   {
     // Start the loop from this block, going left to right, top to down
     // Restricting to only the tiles that'll be rendered
-    rsl::unique_array<u8> tiles = rsl::make_unique<u8[]>(width().get() * height().get());
+    rsl::unique_array<rex::TileID> tiles = rsl::make_unique<rex::TileID[]>(width().get() * height().get());
 
     s32 current_tile_in_cache_idx = 0;
     for (s32 y = 0; y < height().get(); ++y)
@@ -229,7 +229,7 @@ namespace pokemon
         // Get the relative vector from this first tile to the current tile
         // Based on that, calculate which tile in the block we're currently processing
         rsl::pointi8 coord_rel_to_block = coord - block_top_left;
-        u8 tile_idx = block.index_at(coord_rel_to_block);
+        rex::TileID tile_idx = block.index_at(coord_rel_to_block);
 
         // Store the tile index in the cache
         tiles[current_tile_in_cache_idx] = tile_idx;

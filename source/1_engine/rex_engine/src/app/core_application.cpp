@@ -14,6 +14,8 @@
 #include "rex_engine/settings/settings.h"
 #include "rex_engine/system/process.h"
 #include "rex_engine/event_system/event_system.h"
+#include "rex_engine/input/active_input_mappings.h"
+#include "rex_engine/string/stringpool.h"
 #include "rex_std/bonus/utility.h"
 
 #include "rex_engine/diagnostics/log.h"
@@ -366,6 +368,10 @@ namespace rex
     REX_DEBUG(LogCoreApp, "Initializing engine globals");
     init_engine_globals(boot_settings);
 
+    // String ids created at runtime are stored in the string pool, so initialize it before any system that creates them
+    REX_DEBUG(LogCoreApp, "Initializing string pool");
+    string_pool::init(globals::make_unique<StringPool>());
+
     REX_DEBUG(LogCoreApp, "Initializing commandline arguments");
     init_cmdline();
 
@@ -387,6 +393,9 @@ namespace rex
 
     REX_DEBUG(LogCoreApp, "Initializing event system");
     event_system::init(globals::make_unique<EventSystem>());
+
+    REX_DEBUG(LogCoreApp, "Initializing active input mappings");
+    active_input_mappings::init(globals::make_unique<ActiveInputMappings>());
 
     REX_DEBUG(LogCoreApp, "Initializing profiling system");
     profiling_session::init(globals::make_unique<ProfilingSession>());
@@ -420,12 +429,14 @@ namespace rex
     script_engine::shutdown();
     asset_db::shutdown();
     profiling_session::shutdown();
+    active_input_mappings::shutdown();
     event_system::shutdown();
     settings::shutdown();
     module_manager::shutdown();
     vfs::shutdown();
     thread_pool::shutdown();
     cmdline::shutdown();
+    string_pool::shutdown();
     engine::shutdown();
 
     // disable global destruction so we get an assert if one was missed

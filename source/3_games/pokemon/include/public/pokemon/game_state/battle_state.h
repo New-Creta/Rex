@@ -7,13 +7,7 @@ namespace pokemon
 	class BattleState : public StateTask
 	{
 	public:
-		BattleState();
-
-		void begin();
-		GameState tick(s32 frameIdx);
-		void end();
-
-	private:
-
+		void build_program(FrameProgram& program) override;
+		GameState next_state() const override;
 	};
 }

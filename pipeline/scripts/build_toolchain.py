@@ -238,7 +238,7 @@ def release_files(name : str):
   _, release_files_func, _ = _builder(tool)
   return release_files_func(name, tool)
 
-def build():
+def build_all():
   """Build all the tools from source and cache their paths. Returns True on success."""
   tools = load_tools()
   if len(tools) == 0:

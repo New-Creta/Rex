@@ -6,6 +6,7 @@
 
 #include "rex_directx/resources/dx_sampler_2d.h"
 #include "rex_engine/gfx/graphics.h"
+#include "rex_engine/gfx/core/gpu_alignment.h"
 
 namespace rex
 {
@@ -149,6 +150,31 @@ namespace rex
       desc.Buffer.NumElements = narrow_cast<UINT>(resource_desc.Width / stride.size_in_bytes());
       desc.Buffer.StructureByteStride = narrow_cast<UINT>(stride.size_in_bytes());
       desc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
+
+      DxResourceView desc_handle = new_free_handle();
+      m_device->CreateShaderResourceView(resource, &desc, desc_handle);
+      return desc_handle;
+    }
+
+    // Create a shader resource view that reads part of a buffer as a ByteAddressBuffer
+    DxResourceView DxViewHeap::create_byte_address_srv(ID3D12Resource* resource, s32 offset, rsl::memory_size size)
+    {
+      REX_ASSERT_X(m_view_heap_type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, "Trying to create a byte address buffer view from a view heap that's not configured to create byte address buffer views");
+
+      // A raw view counts in elements of 4 bytes
+      constexpr s32 element_size = g_byte_address_element_size;
+      REX_ASSERT_X(offset % g_byte_address_view_alignment == 0, "A byte address buffer view needs to start at a multiple of {} bytes, offset: {}", g_byte_address_view_alignment, offset);
+      REX_ASSERT_X(size.size_in_bytes() % element_size == 0, "A byte address buffer view needs a size that's a multiple of {} bytes, size: {}", element_size, size.size_in_bytes());
+      REX_ASSERT_X(static_cast<UINT64>(offset + size.size_in_bytes()) <= resource->GetDesc().Width, "The byte address buffer view goes past the end of the buffer");
+
+      D3D12_SHADER_RESOURCE_VIEW_DESC desc{};
+      desc.Format = DXGI_FORMAT_R32_TYPELESS;
+      desc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+      desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+      desc.Buffer.FirstElement = static_cast<UINT64>(offset / element_size);
+      desc.Buffer.NumElements = narrow_cast<UINT>(size.size_in_bytes() / element_size);
+      desc.Buffer.StructureByteStride = 0;
+      desc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
 
       DxResourceView desc_handle = new_free_handle();
       m_device->CreateShaderResourceView(resource, &desc, desc_handle);
