@@ -26,12 +26,4 @@ namespace pokemon
 
 	// ClearBgMap: fill a tile map with spaces, dstOffsetInVram is vBGMap0 or vBGMap1
 	void clear_bg_map(rex::gfx::Lcd& lcd, u16 dstOffsetInVram);
-
-	// GBPalNormal, home/palettes.asm: the palettes most screens are drawn with. Leaves the second sprite palette as it is
-	void use_gb_pal_normal(rex::gfx::Lcd& lcd);
-	// GBPalWhiteOut, home/palettes.asm: turn every colour white, which hides everything on the screen
-	void use_gb_pal_white_out(rex::gfx::Lcd& lcd);
-	// LoadGBPal, home/fade.asm: the palettes used when nothing is faded or darkened.
-	// The same as use_gb_pal_normal, but this sets the second sprite palette as well
-	void use_gb_pal_default(rex::gfx::Lcd& lcd);
 }

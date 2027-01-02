@@ -71,7 +71,7 @@ namespace pokemon
 		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
 				// The default Super Game Boy colours
-				m_ctx.palettes.run_default();
+				m_ctx.palettes.use_default_scene();
 
 				// LoadTextBoxTilePatterns and LoadFontTilePatterns: the text box border tiles and the font.
 				// The title screen put its own graphics in those places, so they have to be loaded again before drawing text

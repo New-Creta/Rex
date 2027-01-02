@@ -19,11 +19,11 @@ namespace pokemon
 
 		// FadePal6 - FadePal8, home/fade.asm (rBGP, rOBP0, rOBP1)
 		using rex::gfx::PaletteRegister;
-		constexpr PaletteRegister g_fade_out_to_white_palettes[3][3] =
+		constexpr rsl::array g_fade_out_to_white_palettes =
 		{
-			{ PaletteRegister::from_shades(2,1,0,0), PaletteRegister::from_shades(2,0,0,0), PaletteRegister::from_shades(2,1,0,0) },
-			{ PaletteRegister::from_shades(1,0,0,0), PaletteRegister::from_shades(1,0,0,0), PaletteRegister::from_shades(1,0,0,0) },
-			{ PaletteRegister::from_shades(0,0,0,0), PaletteRegister::from_shades(0,0,0,0), PaletteRegister::from_shades(0,0,0,0) },
+			PaletteRegisters{ PaletteRegister::from_shades(2,1,0,0), PaletteRegister::from_shades(2,0,0,0), PaletteRegister::from_shades(2,1,0,0) },
+			PaletteRegisters{ PaletteRegister::from_shades(1,0,0,0), PaletteRegister::from_shades(1,0,0,0), PaletteRegister::from_shades(1,0,0,0) },
+			PaletteRegisters{ PaletteRegister::from_shades(0,0,0,0), PaletteRegister::from_shades(0,0,0,0), PaletteRegister::from_shades(0,0,0,0) },
 		};
 	}
 
@@ -70,13 +70,8 @@ namespace pokemon
 		program.add_instant([this, &lcd]()
 			{
 				// The Super Game Boy colours of the scene, and the normal shades for the background and both sprite palettes
-				m_ctx.palettes.run(SetPal::NidorinoIntro);
-				const PaletteRegister palette = PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-				rex::gfx::LcdRegisters registers = lcd.registers();
-				registers.bg_palette = palette;
-				registers.obj_palette0 = palette;
-				registers.obj_palette1 = palette;
-				lcd.set_registers(registers);
+				m_ctx.palettes.set_scene(PaletteScene::NidorinoIntro);
+				m_ctx.palettes.set_registers({ g_identity_shades, g_identity_shades, g_identity_shades });
 				// Start unscrolled: Gengar (columns 13-19, pixels 104-159) is at the right of the screen
 				lcd.set_bg_scroll_x(0);
 				// Gengar in its first pose
@@ -185,7 +180,7 @@ namespace pokemon
 
 		// home/init.asm: after PlayIntro, reset the hardware for the title screen
 		// Step: the screen is white, empty everything for the title screen
-		program.add_instant([&lcd]()
+		program.add_instant([this, &lcd]()
 			{
 				// The original turns the LCD off because it can't clear video memory while the LCD is drawing.
 				// Setting rLCDC below turns it back on in this same step, so here it has no visible effect
@@ -193,7 +188,7 @@ namespace pokemon
 				// All tile data and both bg maps to 0
 				lcd.clear_vram();
 				// Normal shades again, nothing shows because video memory is empty
-				use_gb_pal_normal(lcd);
+				m_ctx.palettes.use_normal();
 				lcd.clear_sprites();
 				// Undo what the black borders state changed: the background is drawn from vBGMap0 again,
 				// the window from vBGMap1 and the window is turned back on. The title screen relies on this
@@ -364,15 +359,11 @@ namespace pokemon
 
 	void FightSceneState::add_gb_fade_out_to_white(FrameProgram& program)
 	{
-		for (const auto& palettes : g_fade_out_to_white_palettes)
+		for (const PaletteRegisters& palettes : g_fade_out_to_white_palettes)
 		{
 			program.add_instant([this, &palettes]()
 				{
-					rex::gfx::LcdRegisters registers = m_ctx.lcd.registers();
-					registers.bg_palette = palettes[0];
-					registers.obj_palette0 = palettes[1];
-					registers.obj_palette1 = palettes[2];
-					m_ctx.lcd.set_registers(registers);
+					m_ctx.palettes.set_registers(palettes);
 				});
 			program.add_delay_frames(8);
 		}

@@ -103,10 +103,10 @@ namespace pokemon
 		// The program runs step by step, every frame running steps until one waits (see FrameProgram).
 
 		// Step: get ready to build the title screen.
-		program.add_instant([&lcd, &screen_tile_map]()
+		program.add_instant([this, &lcd, &screen_tile_map]()
 			{
 				// Make every shade white, so nothing is visible while the title screen gets built
-				use_gb_pal_white_out(lcd);
+				m_ctx.palettes.use_white_out();
 
 				// The fight scene scrolled the background sideways, start unscrolled.
 				// The version text scrolls in later by changing rSCX on its scanlines only, starting from this
@@ -215,17 +215,16 @@ namespace pokemon
 			});
 
 		// Step: make the screen visible.
-		program.add_instant([this, &lcd]()
+		program.add_instant([this]()
 			{
 				// The Super Game Boy colours of the title screen
-				m_ctx.palettes.run(SetPal::TitleScreen);
+				m_ctx.palettes.set_scene(PaletteScene::TitleScreen);
 				// Undo the white out, the background gets its normal shades. The logo is still above the top of the screen,
 				// so what shows up is the bottom half through the window, with the empty background above it
-				use_gb_pal_normal(lcd);
-				// Sprites (the player character) get the normal shades, %11100100 in the original
-				rex::gfx::LcdRegisters registers = lcd.registers();
-				registers.obj_palette0 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-				lcd.set_registers(registers);
+				m_ctx.palettes.set_bg(g_identity_shades);
+				// Sprites (the player character) get the normal shades as well.
+				// The original calls GBPalNormal and then overwrites rOBP0, which comes down to the same thing
+				m_ctx.palettes.set_obj0(g_identity_shades);
 			});
 
 		// Step: make pokemon logo bounce up and down.
@@ -363,7 +362,7 @@ namespace pokemon
 		// The original plays the mon's cry here first, that's not ported yet
 		program.add_label(g_title_finished_label);
 		// Step: GBPalWhiteOut, make every shade white so what follows isn't visible
-		program.add_instant([&lcd]() { use_gb_pal_white_out(lcd); });
+		program.add_instant([this]() { m_ctx.palettes.use_white_out(); });
 		// Step: clear the screen for the main menu.
 		program.add_instant([&lcd, &screen_tile_map]()
 			{
@@ -382,7 +381,7 @@ namespace pokemon
 		program.add_instant([this]() { title_screen_copy_tile_map_to_vram(vram::vBGMap1); });
 
 		// Step: undo the white out. The main menu takes over from here
-		program.add_instant([&lcd]() { use_gb_pal_default(lcd); });
+		program.add_instant([this]() { m_ctx.palettes.use_default(); });
 	}
 
 

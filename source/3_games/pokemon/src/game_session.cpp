@@ -6,7 +6,6 @@
 #include "rex_engine/engine/engine.h"
 #include "rex_engine/frameinfo/frameinfo.h"
 
-#include "rex_engine/gfx/rendering/palettes.h"
 #include "rex_engine/gfx/rendering/scene_renderer_2d.h"
 
 #include "rex_std/algorithm.h"
@@ -45,9 +44,8 @@ namespace pokemon
 		, m_screen_tile_map(m_lcd)
 		, m_input()
 		, m_gfx()
-		, m_sgb(m_lcd)
-		, m_palette_commands(m_sgb)
-		, m_ctx{ m_lcd, m_screen_tile_map, m_input, m_gfx, m_palette_commands }
+		, m_palettes(m_lcd)
+		, m_ctx{ m_lcd, m_screen_tile_map, m_input, m_gfx, m_palettes }
 		, m_num_pending_frames(0.0f)
 		, m_active_state()
 	{
@@ -85,9 +83,6 @@ namespace pokemon
 
 	void GameSession::init_globals()
 	{
-		// The colours of the original Game Boy, used until the game sends its first palette command to the Super Game Boy
-		rex::gfx::scene_renderer::instance()->set_palettes(rex::gfx::load_screen_palettes("Pokemon/palettes/dmg.json"));
-
 		// The screen shows the emulated LCD, unless a game state says otherwise
 		rex::gfx::scene_renderer::instance()->set_lcd(&m_lcd);
 	}
@@ -118,9 +113,8 @@ namespace pokemon
 		// predef LoadSGB
 		if (rex::cmdline::instance()->get_argument("DisableSuperGameBoy") ? false : true)
 		{
-			m_sgb.load();
+			m_palettes.enable_sgb();
 		}
-
 	}
 	void GameSession::init_state_tree()
 	{

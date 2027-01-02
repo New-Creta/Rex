@@ -3,7 +3,7 @@
 #include "pokemon/frame_program.h"
 #include "pokemon/system/game_input.h"
 #include "pokemon/system/gfx_library.h"
-#include "pokemon/system/palette_commands.h"
+#include "pokemon/system/palette_manager.h"
 #include "pokemon/system/screen_tile_map.h"
 
 #include "rex_engine/gfx/rendering/lcd.h"
@@ -23,7 +23,8 @@ namespace pokemon
 		// Queries the actions of an input mapping
 		const GameInput& input;
 		const GfxLibrary& gfx;
-		PaletteCommands& palettes;
+		// The colours on the screen: palette registers and Super Game Boy colours
+		PaletteManager& palettes;
 	};
 
 	// Returns true if the user wants to skip ahead. The mapping needs to have a "skip" action, see inputs/intro.json

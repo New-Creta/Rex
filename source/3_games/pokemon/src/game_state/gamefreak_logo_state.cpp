@@ -160,14 +160,12 @@ namespace pokemon
 		for (s32 i = 0; i < 3; ++i)
 		{
 			// Step: shift the shades of rOBP0 by one colour index
-			program.add_instant([&lcd]()
+			program.add_instant([this]()
 				{
 					// rrc [hl] twice: rotates the register 2 bits to the right.
 					// Every colour index takes the shade colour index + 1 had, colour index 3 takes the shade colour index 0 had
-					rex::gfx::LcdRegisters registers = lcd.registers();
-					const rex::gfx::PaletteRegister old_palette = registers.obj_palette0;
-					registers.obj_palette0 = rex::gfx::PaletteRegister::from_shades(old_palette.color0_shade, old_palette.color3_shade, old_palette.color2_shade, old_palette.color1_shade);
-					lcd.set_registers(registers);
+					const rex::gfx::PaletteRegister old_palette = m_ctx.palettes.registers().obj0;
+					m_ctx.palettes.set_obj0(rex::gfx::PaletteRegister::from_shades(old_palette.color0_shade, old_palette.color3_shade, old_palette.color2_shade, old_palette.color1_shade));
 				});
 			// Step: show the logo in these colours for 10 frames, or skip ahead if the user presses Start or A
 			add_check_for_user_interruption(program, m_ctx.input, *m_input_mapping, 10, g_shooting_star_interrupted_label);
@@ -278,10 +276,8 @@ namespace pokemon
 		rex::gfx::Lcd& lcd = m_ctx.lcd;
 
 		// $f9 and $a4 in the original
-		rex::gfx::LcdRegisters registers = lcd.registers();
-		registers.obj_palette0 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light);
-		registers.obj_palette1 = rex::gfx::PaletteRegister::from_shades(constants::g_shade_dark, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-		lcd.set_registers(registers);
+		m_ctx.palettes.set_obj0(rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light));
+		m_ctx.palettes.set_obj1(rex::gfx::PaletteRegister::from_shades(constants::g_shade_dark, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white));
 
 		// MoveAnimationTiles1 tile 3 (star, top left quadrant) and tile 19 (star, bottom left quadrant)
 		rsl::vector<u8> move_animation_tiles = m_ctx.gfx.load("Pokemon/gfx/battle/move_anim_1.png");
@@ -314,9 +310,9 @@ namespace pokemon
 
 		// Toggle the palette so that the lower star in the small stars tile blinks in and out.
 		// The original xors the register with %10100000, flipping the high bit of colour index 3 and colour index 2's shades
-		rex::gfx::LcdRegisters registers = lcd.registers();
-		registers.obj_palette1.color3_shade ^= 0b10;
-		registers.obj_palette1.color2_shade ^= 0b10;
-		lcd.set_registers(registers);
+		rex::gfx::PaletteRegister palette = m_ctx.palettes.registers().obj1;
+		palette.color3_shade ^= 0b10;
+		palette.color2_shade ^= 0b10;
+		m_ctx.palettes.set_obj1(palette);
 	}
 }

@@ -9,9 +9,8 @@
 
 #include "pokemon/system/game_input.h"
 #include "pokemon/system/gfx_library.h"
-#include "pokemon/system/palette_commands.h"
+#include "pokemon/system/palette_manager.h"
 #include "pokemon/system/screen_tile_map.h"
-#include "pokemon/system/super_game_boy.h"
 
 #include "rex_engine/gfx/rendering/lcd.h"
 
@@ -65,8 +64,7 @@ namespace pokemon
     ScreenTileMap m_screen_tile_map;
     GameInput m_input;
     GfxLibrary m_gfx;
-    SuperGameBoy m_sgb;
-    PaletteCommands m_palette_commands;
+    PaletteManager m_palettes;
     GameContext m_ctx;
 
     // Game Boy frames that still need to run, based on the time that passed

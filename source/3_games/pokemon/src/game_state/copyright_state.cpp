@@ -42,9 +42,7 @@ namespace pokemon
 				load_copyright_tiles();
 				screen_tile_map.transfer_bg_map();
 
-				rex::gfx::LcdRegisters registers = lcd.registers();
-				registers.bg_palette = rex::gfx::PaletteRegister::from_shades(constants::g_shade_black, constants::g_shade_dark, constants::g_shade_light, constants::g_shade_white);
-				lcd.set_registers(registers);
+				m_ctx.palettes.set_bg(g_identity_shades);
 			});
 		// Step: the copyright is shown for 180 frames
 		program.add_delay_frames(g_clear_copyright_frame_delay);
@@ -54,7 +52,7 @@ namespace pokemon
 	void CopyrightState::begin()
 	{
 		// PlayShootingStar
-		m_ctx.palettes.run(SetPal::GameFreakIntro);
+		m_ctx.palettes.set_scene(PaletteScene::GameFreakIntro);
 	}
 	GameState CopyrightState::next_state() const
 	{
