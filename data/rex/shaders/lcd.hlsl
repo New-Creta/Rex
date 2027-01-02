@@ -10,6 +10,24 @@
 //
 // A frame is drawn with 1 draw per range of scanlines that share the same registers.
 // A scissor rect limits each draw to its scanlines, the registers of the range are bound right before it's drawn.
+//
+// The terms used for the colour of a pixel, in the order they're calculated. See palettes.hlsl for the details:
+//
+// term         | value       | what it is                           | where it comes from
+// -------------+-------------+--------------------------------------+---------------------------------------------------------
+// colour index | 0-3         | the pixel's value in its tile        | the tile data, see load_color_index
+// shade        | 0-3         | how dark the pixel is                | the colour index, mapped by a palette register
+//              |             | 0 = lightest, 3 = darkest            | (rBGP, rOBP0 or rOBP1), see apply_palette_register
+// colour       | linear rgba | the colour that ends up on screen    | the shade, looked up in a colour palette
+//              |             |                                      | (bg_palettes or obj_palettes), see bg_color and obj_color
+//
+// Which colour palette the shade is looked up in:
+//
+//                      | original Game Boy | Super Game Boy
+// ---------------------+-------------------+---------------------------------------------------------
+// background, window   | bg palette 0      | bg palette of the 8x8 pixel area of the screen (0-3)
+// sprite using rOBP0   | obj palette 0     | same as the background
+// sprite using rOBP1   | obj palette 1     | same as the background
 
 // Video memory is split into 2 views, one for each kind of data it holds. See Vram in lcd.h
 
